@@ -4,21 +4,23 @@ using System.Globalization;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 
 namespace FleetPanel
 {
-    // The detailed page inside the same fixed-width tray flyout.
+    // The detailed dashboard page inside the fixed-width Aetherware tray flyout.
     internal sealed partial class PanelView
     {
         private FrameworkElement DashboardPage()
         {
-            var body = new StackPanel { Margin = new Thickness(0, 4, 0, 4) };
-            var status = Text("", 12, theme.TextSecondary);
-            status.Margin = new Thickness(0, 0, 0, 12);
+            var body = new StackPanel { Margin = new Thickness(0, 2, 0, 4) };
+            var status = Text("", 11, theme.TextSecondary);
+            status.Margin = new Thickness(2, 0, 2, 8);
             tickers.Add(() => status.Text = data.Live + " live · " + data.Cached + " cached · Updated " + Clock.Ago(data.Ts));
             body.Children.Add(status);
+
             var stale = DashNote("Readings are older than two minutes. Fleet may be offline or still collecting. Try Refresh.");
             tickers.Add(() => stale.Visibility = data.Ts > 0 && Clock.Now() - data.Ts > 120 ? Visibility.Visible : Visibility.Collapsed);
             body.Children.Add(stale);
@@ -32,8 +34,8 @@ namespace FleetPanel
                 body.Children.Add(DashNote("No local token history yet. Activity and API-price estimates appear after Claude Code or Codex writes usage to its local logs."));
             else
             {
-                body.Children.Add(DashTitle("API value from local logs"));
-                var band = new Grid { Margin = new Thickness(0, 6, 0, 12) };
+                var kpiStack = new StackPanel();
+                var band = new Grid { Margin = new Thickness(0, 2, 0, 6) };
                 band.ColumnDefinitions.Add(new ColumnDefinition());
                 band.ColumnDefinitions.Add(new ColumnDefinition());
                 var totals = new[] { history.Sum(p => p.Spend.Today?.Cost ?? 0), history.Sum(p => p.Spend.Week?.Cost ?? 0), history.Sum(p => p.Spend.Month?.Cost ?? 0), history.Sum(p => p.Spend.Today?.Tokens ?? 0) };
@@ -41,18 +43,24 @@ namespace FleetPanel
                 for (var i = 0; i < labels.Length; i++)
                 {
                     if (i % 2 == 0) band.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-                    var cell = new StackPanel { Margin = new Thickness(0, 0, 12, 10) };
-                    cell.Children.Add(Text(labels[i], 12, theme.TextSecondary));
-                    cell.Children.Add(Text(i == 3 ? Format.Tokens(totals[i]) : Format.Money(totals[i]), 22, theme.Text, FontWeights.SemiBold, tabular: true));
+                    var cell = new StackPanel { Margin = new Thickness(i % 2 == 0 ? 0 : 4, 0, i % 2 == 0 ? 4 : 0, 7) };
+                    var lbl = Text(labels[i], 10.5, theme.TextSecondary, FontWeights.SemiBold);
+                    lbl.Margin = new Thickness(1, 0, 0, 3);
+                    cell.Children.Add(lbl);
+
+                    var figureText = i == 3 ? Format.Tokens(totals[i]) : Format.Money(totals[i]);
+                    var lcd = LcdPanel(figureText, 16);
+                    cell.Children.Add(lcd);
                     Grid.SetColumn(cell, i % 2);
                     Grid.SetRow(cell, i / 2);
                     band.Children.Add(cell);
                 }
-                body.Children.Add(band);
-                var basis = Text("Claude Code and Codex tokens at API list prices. Subscriptions are not billed per token.", 12, theme.TextSecondary);
+                kpiStack.Children.Add(band);
+                var basis = Text("Claude Code and Codex tokens at API list prices. Subscriptions are not billed per token.", 10.5, theme.TextTertiary);
                 basis.TextWrapping = TextWrapping.Wrap;
-                basis.Margin = new Thickness(0, 0, 0, 20);
-                body.Children.Add(basis);
+                kpiStack.Children.Add(basis);
+                body.Children.Add(DashCard("API value from local logs", kpiStack, inlayKey: "antigrav"));
+
                 var charts = new List<FrameworkElement>();
                 var days = history.SelectMany(p => p.Spend.Daily).GroupBy(d => d.Label).OrderBy(g => g.Key)
                     .Select(g => new Day { Label = g.Key, Cost = g.Sum(d => d.Cost), Tokens = g.Sum(d => d.Tokens) }).ToList();
@@ -66,11 +74,10 @@ namespace FleetPanel
             var upcoming = UpcomingResets();
             if (upcoming.Count > 0 || data.Tokens.Count > 0)
             {
-                body.Children.Add(DashTitle("Resets"));
-                var list = new StackPanel { Margin = new Thickness(0, 0, 0, 16) };
+                var list = new StackPanel();
                 if (data.Tokens.Count > 0) list.Children.Add(TokensRow());
                 foreach (var line in upcoming) list.Children.Add(ResetRow(line));
-                body.Children.Add(list);
+                body.Children.Add(DashCard("Resets", list, inlayKey: "lilac"));
             }
 
             body.Children.Add(DashTitle("Providers and limits"));
@@ -79,14 +86,14 @@ namespace FleetPanel
             body.Children.Add(DashStack(data.Providers.Select(DashProvider).ToList()));
             foreach (var item in data.Inactive)
             {
-                var row = new DockPanel { Margin = new Thickness(0, 8, 0, 8) };
+                var row = new DockPanel { Margin = new Thickness(2, 4, 2, 6) };
                 if (item.Action != "")
                 {
                     var action = Button(item.Action == "api-settings" ? "Settings" : item.Action == "claude-sign-in" ? "Sign in" : "Reconnect",
                         item.Tooltip, () => ActionClicked?.Invoke(item.Action));
                     DockPanel.SetDock(action, Dock.Right); row.Children.Add(action);
                 }
-                var note = Text(item.Name + " · " + item.Label, 13, theme.TextSecondary);
+                var note = Text(item.Name + " · " + item.Label, 11.5, theme.TextSecondary);
                 note.TextWrapping = TextWrapping.Wrap; note.ToolTip = item.Tooltip;
                 row.Children.Add(note); body.Children.Add(row);
             }
@@ -98,7 +105,7 @@ namespace FleetPanel
                 {
                     var spend = provider.Spend;
                     var detail = new StackPanel();
-                    var table = DashTable(new[] { "Period", "API value", "Tokens" }, 1.3, 1.2, 1);
+                    var table = DashTable(new[] { "Period", "API value", "Tokens" }, 1.25, 1.15, 1.0);
                     foreach (var pair in new[] { ("Today", spend.Today), ("7 days", spend.Week), ("30 days", spend.Month) })
                         if (pair.Item2 != null)
                         {
@@ -106,7 +113,7 @@ namespace FleetPanel
                             DashRow(table, pair.Item1, Format.Money(t.Cost), Format.Tokens(t.Tokens));
                         }
                     detail.Children.Add(table);
-                    var tokens = DashTable(new[] { "Token type", "Today", "7 d", "30 d" }, 1.5, 1, 1, 1);
+                    var tokens = DashTable(new[] { "Token type", "Today", "7 d", "30 d" }, 1.45, 1, 1, 1);
                     Func<Func<Totals, double>, string[]> values = select => new[] { spend.Today, spend.Week, spend.Month }
                         .Select(t => t == null ? "—" : Format.Tokens(select(t))).ToArray();
                     foreach (var pair in new[] { ("Input", (Func<Totals, double>)(t => t.Input)), ("Output", (Func<Totals, double>)(t => t.Output)),
@@ -114,11 +121,11 @@ namespace FleetPanel
                         DashRow(tokens, new[] { pair.Item1 }.Concat(values(pair.Item2)).ToArray());
                     detail.Children.Add(tokens);
                     if (spend.CostPerHour != null)
-                        detail.Children.Add(Text("Recent pace: " + Format.Money(spend.CostPerHour.Value) + "/h · " + Format.Tokens(spend.TokensPerMin ?? 0) + " tokens/min", 12, theme.TextSecondary));
-                    body.Children.Add(DashCard(provider.Name + " · token breakdown", detail));
+                        detail.Children.Add(Text("Recent pace: " + Format.Money(spend.CostPerHour.Value) + "/h · " + Format.Tokens(spend.TokensPerMin ?? 0) + " tokens/min", 11, theme.TextSecondary));
+                    body.Children.Add(DashCard(provider.Name + " · token breakdown", detail, provider));
                     body.Children.Add(DashStack(new List<FrameworkElement> {
-                        DashShares(provider.Name + " · top models, last 7 days", spend.Models, true),
-                        DashShares(provider.Name + " · top projects, last 7 days", spend.Projects, false)
+                        DashShares(provider.Name + " · top models, 7 d", spend.Models, true, provider.Id),
+                        DashShares(provider.Name + " · top projects, 7 d", spend.Projects, false, provider.Id)
                     }));
                 }
                 if (history.Any(p => p.Spend.Estimated))
@@ -132,18 +139,48 @@ namespace FleetPanel
                 var coverage = "Local log coverage: " + data.LogFiles.Value.ToString("N0", CultureInfo.InvariantCulture) + " files";
                 if (data.PendingFiles > 0) coverage += " · " + data.PendingFiles + " pending";
                 if (data.SkippedArchives > 0) coverage += " · " + data.SkippedArchives + " compressed Codex archives not indexed; totals are incomplete";
-                var note = Text(coverage, 12, data.SkippedArchives > 0 ? theme.CautionText : theme.TextTertiary);
-                note.TextWrapping = TextWrapping.Wrap; note.Margin = new Thickness(0, 16, 0, 0);
+                var note = Text(coverage, 11, data.SkippedArchives > 0 ? theme.CautionText : theme.TextTertiary);
+                note.TextWrapping = TextWrapping.Wrap; note.Margin = new Thickness(2, 8, 2, 0);
                 body.Children.Add(note);
             }
             Tick();
             return body;
         }
 
+        private Border LcdPanel(string text, double fontSize)
+        {
+            var inner = new Grid();
+            inner.Children.Add(new Border { CornerRadius = new CornerRadius(4), Background = theme.LcdGlass });
+            inner.Children.Add(new Border { CornerRadius = new CornerRadius(4), Background = theme.LcdScan, Opacity = theme.Light ? 0.55 : 0.40, IsHitTestVisible = false });
+            var readout = new TextBlock
+            {
+                Text = text,
+                FontFamily = LcdFont,
+                FontSize = fontSize,
+                Foreground = Brush(theme.LcdText),
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                Margin = new Thickness(8, 2, 8, 3),
+                TextTrimming = TextTrimming.CharacterEllipsis,
+            };
+            Typography.SetNumeralAlignment(readout, FontNumeralAlignment.Tabular);
+            inner.Children.Add(readout);
+            return new Border
+            {
+                Height = 28,
+                Padding = new Thickness(1),
+                CornerRadius = new CornerRadius(5),
+                Background = Brush(theme.LcdWellEdge),
+                BorderBrush = theme.RecessRim,
+                BorderThickness = new Thickness(1),
+                Child = inner,
+            };
+        }
+
         private FrameworkElement DashProvider(Provider p)
         {
             var body = new StackPanel();
-            var status = Text("", 12, p.FreshStale ? theme.CautionText : theme.TextSecondary);
+            var status = Text("", 11, p.FreshStale ? theme.CautionText : theme.TextSecondary);
             status.TextWrapping = TextWrapping.Wrap;
             tickers.Add(() => status.Text = (p.Plan != "" ? p.Plan + " · " : "") +
                 (p.FreshKind != "" ? "Cached " + Clock.Ago(p.FreshAt ?? data.Ts) + (p.FreshReason != "" ? " · " + p.FreshReason : "") : "Live reading"));
@@ -151,15 +188,13 @@ namespace FleetPanel
             var rows = (p.AllGroups.Count > 0 ? p.AllGroups : p.Groups).SelectMany(g => g.Rows.Select(r => new { Group = g.Title, Row = r })).ToList();
             if (rows.Count > 0)
             {
-                var table = DashTable(new[] { "Limit", data.Units == "left" ? "Left" : "Used", "Resets" }, 2, 0.8, 1.8);
+                var table = DashTable(new[] { "Limit", data.Units == "left" ? "Left" : "Used", "Resets" }, 1.85, 0.75, 1.9);
                 foreach (var item in rows)
                 {
                     var row = item.Row;
                     var label = (item.Group != "" ? item.Group + " · " : "") + row.Label;
                     if (row.Pct == null)
                     {
-                        // A fact rather than a limit ("2 available · until Dec 2", "$100 a
-                        // month"): it reads on one line across both columns.
                         DashRow(table, label, row.Value);
                         var fact = table.Children.OfType<TextBlock>().Last();
                         Grid.SetColumnSpan(fact, 2);
@@ -170,7 +205,6 @@ namespace FleetPanel
                     var reset = table.Children.OfType<TextBlock>().Last();
                     if (row.ResetAt != null)
                     {
-                        // The exact time and a live countdown, as in the resets card.
                         tickers.Add(() => reset.Text = Clock.Day(row.ResetAt) + " · " + Clock.Left(row.ResetAt));
                         reset.ToolTip = Clock.Full(ResetVerb(row), row.ResetAt);
                     }
@@ -179,26 +213,35 @@ namespace FleetPanel
                         var used = row.Pct.Value;
                         var valueCell = table.Children.OfType<TextBlock>().First(c => Grid.GetRow(c) == index && Grid.GetColumn(c) == 1);
                         valueCell.Foreground = Brush(used >= 95 ? theme.CriticalText : used >= 80 ? theme.CautionText : theme.Text);
+                        valueCell.FontWeight = FontWeights.Bold;
                         var pace = Pace(row, out var tone);
                         valueCell.ToolTip = pace;
                         foreach (var cell in table.Children.OfType<TextBlock>().Where(c => Grid.GetRow(c) == index))
-                            cell.Margin = new Thickness(0, 5, 12, 11);
-                        var gauge = new DashboardGauge(theme, Shown(used), used) { Height = 3, VerticalAlignment = VerticalAlignment.Bottom,
-                            Margin = new Thickness(0, 0, 0, 3), ToolTip = Math.Round(used) + "% used · " + pace };
+                            cell.Margin = new Thickness(0, 4, cell == reset ? 0 : 8, 10);
+                        var gauge = new DashboardGauge(theme, Shown(used), used)
+                        {
+                            Height = 4, VerticalAlignment = VerticalAlignment.Bottom,
+                            Margin = new Thickness(0, 0, 0, 3), ToolTip = Math.Round(used) + "% used · " + pace,
+                        };
                         Grid.SetRow(gauge, index); Grid.SetColumnSpan(gauge, 3); table.Children.Add(gauge);
                     }
                 }
                 body.Children.Add(table);
             }
-            else if (p.Balance != null) body.Children.Add(Text(p.Balance.Value + " · " + p.Balance.Label, 20, theme.Text, FontWeights.SemiBold, tabular: true));
+            else if (p.Balance != null)
+            {
+                var bal = LcdPanel(p.Balance.Value + " · " + p.Balance.Label, 14);
+                bal.Margin = new Thickness(0, 6, 0, 2);
+                body.Children.Add(bal);
+            }
             if (p.AccountMode == "connection")
             {
-                var note = Text("Key connected. Promotional credit balance and expiry are shown in Claude Console.", 12, theme.TextSecondary);
+                var note = Text("Key connected. Promotional credit balance and expiry are shown in Claude Console.", 11, theme.TextSecondary);
                 note.TextWrapping = TextWrapping.Wrap; body.Children.Add(note);
             }
             if (p.AccountMode == "spend")
             {
-                var note = Text("Organization spending · UTC days. Reports can lag and exclude Priority Tier. This is separate from local API-value estimates.", 12, theme.TextSecondary);
+                var note = Text("Organization spending · UTC days. Reports can lag and exclude Priority Tier. This is separate from local API-value estimates.", 11, theme.TextSecondary);
                 note.TextWrapping = TextWrapping.Wrap; body.Children.Add(note);
             }
             if (p.AccountMode != "")
@@ -210,29 +253,42 @@ namespace FleetPanel
             return DashCard(p.Name, body, p);
         }
 
-        private FrameworkElement DashShares(string title, IList<Share> shares, bool models)
+        private FrameworkElement DashShares(string title, IList<Share> shares, bool models, string inlayKey = null)
         {
-            var table = DashTable(models ? new[] { "Model", "API value", "Tokens" } : new[] { "Project", "API value" }, models ? new[] { 2.2, 1.0, 1.0 } : new[] { 2.2, 1.0 });
+            var table = DashTable(models ? new[] { "Model", "API value", "Tokens" } : new[] { "Project", "API value" }, models ? new[] { 2.1, 1.0, 1.0 } : new[] { 2.2, 1.0 });
             foreach (var share in shares)
                 if (models) DashRow(table, share.Name, Format.Money(share.Cost), Format.Tokens(share.Tokens));
                 else DashRow(table, share.Name, Format.Money(share.Cost));
-            return DashCard(title, shares.Count > 0 ? (FrameworkElement)table : Text("No recorded usage in this period.", 12, theme.TextSecondary));
+            return DashCard(title, shares.Count > 0 ? (FrameworkElement)table : Text("No recorded usage in this period.", 11, theme.TextSecondary), inlayKey: inlayKey);
         }
 
         private FrameworkElement DashChart(string title, IList<Day> days, string first, string last)
         {
             var body = new StackPanel();
-            body.Children.Add(Text("API value · peak " + Format.Money(days.Max(d => d.Cost)), 12, theme.TextSecondary));
+            body.Children.Add(Text("API value · peak " + Format.Money(days.Max(d => d.Cost)), 11, theme.TextSecondary));
             if (days.All(d => d.Cost <= 0))
             {
-                var empty = Text("No priced activity in this period.", 13, theme.TextSecondary);
-                empty.Margin = new Thickness(0, 28, 0, 28); body.Children.Add(empty);
+                var empty = Text("No priced activity in this period.", 11.5, theme.TextSecondary);
+                empty.Margin = new Thickness(0, 22, 0, 22); body.Children.Add(empty);
             }
-            else body.Children.Add(new DashboardChart(theme, days) { Height = 90, Margin = new Thickness(0, 10, 0, 6) });
+            else
+            {
+                var well = new Border
+                {
+                    Child = new DashboardChart(theme, days) { Height = 82 },
+                    Padding = new Thickness(6, 6, 6, 4),
+                    Margin = new Thickness(0, 6, 0, 4),
+                    CornerRadius = new CornerRadius(5),
+                    Background = theme.SubWellFill,
+                    BorderBrush = theme.RecessRim,
+                    BorderThickness = new Thickness(1),
+                };
+                body.Children.Add(well);
+            }
             var axis = new DockPanel();
-            var end = Text(last, 11, theme.TextTertiary); DockPanel.SetDock(end, Dock.Right); axis.Children.Add(end);
-            axis.Children.Add(Text(first, 11, theme.TextTertiary)); body.Children.Add(axis);
-            return DashCard(title, body);
+            var end = Text(last, 10.5, theme.TextTertiary); DockPanel.SetDock(end, Dock.Right); axis.Children.Add(end);
+            axis.Children.Add(Text(first, 10.5, theme.TextTertiary)); body.Children.Add(axis);
+            return DashCard(title, body, inlayKey: "antigrav");
         }
 
         private StackPanel DashStack(IList<FrameworkElement> items)
@@ -242,37 +298,70 @@ namespace FleetPanel
             return stack;
         }
 
-        private Border DashCard(string title, FrameworkElement child, Provider provider = null)
+        private Border DashCard(string title, FrameworkElement child, Provider provider = null, string inlayKey = null)
         {
             var body = new StackPanel();
-            var heading = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
+            var heading = new DockPanel { Margin = new Thickness(0, 0, 0, 7) };
             if (provider != null)
             {
-                var icon = Icon(provider.Icon, provider.Mark, 18); icon.Margin = new Thickness(0, 0, 8, 0); DockPanel.SetDock(icon, Dock.Left); heading.Children.Add(icon);
+                var icon = InlayIcon(provider.Icon, provider.Mark, 15, provider.Id);
+                icon.Margin = new Thickness(0, 0, 7, 0);
+                DockPanel.SetDock(icon, Dock.Left);
+                heading.Children.Add(icon);
             }
-            var label = Text(title, 14, theme.Text, FontWeights.SemiBold); label.TextWrapping = TextWrapping.Wrap; heading.Children.Add(label);
-            body.Children.Add(heading); body.Children.Add(child);
-            return new Border { Child = body, Padding = new Thickness(0, 4, 0, 12), Margin = new Thickness(0, 0, 0, 12),
-                BorderBrush = Brush(theme.Divider), BorderThickness = new Thickness(0, 0, 0, 1) };
+            else
+            {
+                var bar = new Border
+                {
+                    Width = 8, Height = 3, CornerRadius = new CornerRadius(1.5),
+                    Background = Brush(theme.Inlay(inlayKey ?? "antigrav")),
+                    Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center,
+                };
+                DockPanel.SetDock(bar, Dock.Left);
+                heading.Children.Add(bar);
+            }
+            var label = Text(title, 12.5, theme.Text, FontWeights.Bold);
+            label.TextWrapping = TextWrapping.Wrap;
+            heading.Children.Add(label);
+            body.Children.Add(heading);
+            body.Children.Add(child);
+            return new Border
+            {
+                Child = body,
+                Padding = new Thickness(10, 8, 10, 9),
+                Margin = new Thickness(0, 0, 0, 8),
+                CornerRadius = new CornerRadius(7),
+                Background = theme.BayFill,
+                BorderBrush = theme.RecessRim,
+                BorderThickness = new Thickness(1),
+            };
         }
 
         private FrameworkElement DashTitle(string title)
         {
-            var label = Text(title, 14, theme.Text, FontWeights.SemiBold); label.Margin = new Thickness(0, 8, 0, 10); return label;
+            var label = Text(title, 12, theme.TextSecondary, FontWeights.Bold);
+            label.Margin = new Thickness(2, 4, 2, 6);
+            return label;
         }
 
         private FrameworkElement DashNote(string text)
         {
-            var label = Text(text, 12, theme.TextSecondary); label.TextWrapping = TextWrapping.Wrap;
-            return new Border { Child = label, Padding = new Thickness(14), Background = Brush(theme.Hover), CornerRadius = new CornerRadius(4), Margin = new Thickness(0, 0, 0, 16) };
+            var label = Text(text, 11, theme.TextSecondary);
+            label.TextWrapping = TextWrapping.Wrap;
+            return new Border
+            {
+                Child = label, Padding = new Thickness(10, 8, 10, 8),
+                Background = theme.SubWellFill, BorderBrush = theme.RecessRim, BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(6), Margin = new Thickness(0, 0, 0, 10),
+            };
         }
 
         private Grid DashTable(string[] headers, params double[] widths)
         {
-            var table = new Grid { Margin = new Thickness(0, 8, 0, 8) };
+            var table = new Grid { Margin = new Thickness(0, 4, 0, 4) };
             foreach (var width in widths) table.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(width, GridUnitType.Star) });
             DashRow(table, headers);
-            foreach (var label in table.Children.OfType<TextBlock>()) { label.Foreground = Brush(theme.TextTertiary); label.FontSize = 11; }
+            foreach (var label in table.Children.OfType<TextBlock>()) { label.Foreground = Brush(theme.TextTertiary); label.FontSize = 10.5; }
             return table;
         }
 
@@ -281,9 +370,12 @@ namespace FleetPanel
             var row = table.RowDefinitions.Count; table.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             for (var i = 0; i < cells.Length; i++)
             {
-                var label = Text(cells[i], 12, i == 0 ? theme.TextSecondary : theme.Text, tabular: i > 0);
-                label.TextWrapping = TextWrapping.Wrap; label.Margin = new Thickness(0, 5, i == cells.Length - 1 ? 0 : 12, 5);
+                var label = Text(cells[i], 11, i == 0 ? theme.TextSecondary : theme.Text, tabular: i > 0);
+                label.TextWrapping = i == 0 ? TextWrapping.Wrap : TextWrapping.NoWrap;
+                label.TextTrimming = i == 0 ? TextTrimming.None : TextTrimming.CharacterEllipsis;
+                label.Margin = new Thickness(0, 4, i == cells.Length - 1 ? 0 : 8, 4);
                 label.TextAlignment = i == 0 ? TextAlignment.Left : TextAlignment.Right;
+                if (i > 0) label.HorizontalAlignment = HorizontalAlignment.Right;
                 Grid.SetRow(label, row); Grid.SetColumn(label, i); table.Children.Add(label);
             }
             return row;
@@ -293,12 +385,16 @@ namespace FleetPanel
         {
             private readonly Theme theme;
             private readonly double shown, used;
-            public DashboardGauge(Theme theme, double shown, double used) { this.theme = theme; this.shown = shown; this.used = used; }
+            public DashboardGauge(Theme theme, double shown, double used) { this.theme = theme; this.shown = shown; this.used = used; SnapsToDevicePixels = true; }
             protected override void OnRender(DrawingContext dc)
             {
-                dc.DrawRoundedRectangle(Brush(theme.Track), null, new Rect(0, 0, ActualWidth, 3), 1.5, 1.5);
+                dc.DrawRoundedRectangle(Brush(theme.LedOff), null, new Rect(0, 0, ActualWidth, 4), 2, 2);
                 var width = ActualWidth * Math.Max(0, Math.Min(100, shown)) / 100;
-                if (width > 0) dc.DrawRoundedRectangle(Brush(used >= 95 ? theme.Critical : used >= 80 ? theme.Caution : theme.Accent), null, new Rect(0, 0, width, 3), 1.5, 1.5);
+                if (width > 0)
+                {
+                    var fill = used >= 95 ? theme.Critical : used >= 80 ? theme.Caution : theme.Cyan;
+                    dc.DrawRoundedRectangle(Brush(fill), null, new Rect(0, 0, Math.Max(4, width), 4), 2, 2);
+                }
             }
         }
 
@@ -309,6 +405,7 @@ namespace FleetPanel
             public DashboardChart(Theme theme, IList<Day> days)
             {
                 this.theme = theme; this.days = days;
+                SnapsToDevicePixels = true;
                 AutomationName(this, "API-price activity chart; " + days.Count + " buckets. Hover a bar for its value.");
                 MouseMove += (s, e) => { var i = Math.Max(0, Math.Min(days.Count - 1, (int)(e.GetPosition(this).X / Math.Max(1, ActualWidth) * days.Count))); ToolTip = days[i].Label + " · " + Format.Money(days[i].Cost); };
             }
@@ -318,14 +415,16 @@ namespace FleetPanel
                 var max = days.Max(d => d.Cost);
                 if (max <= 0 || ActualWidth <= 0) return;
                 dc.DrawRectangle(Brushes.Transparent, null, new Rect(RenderSize));
-                for (var i = 1; i <= 3; i++) dc.DrawLine(new Pen(Brush(theme.Divider), 1), new Point(0, ActualHeight * i / 3), new Point(ActualWidth, ActualHeight * i / 3));
+                for (var i = 1; i <= 3; i++) dc.DrawLine(new Pen(Brush(theme.Divider), 1), new Point(0, Math.Round(ActualHeight * i / 3)), new Point(ActualWidth, Math.Round(ActualHeight * i / 3)));
                 var step = ActualWidth / days.Count;
                 for (var i = 0; i < days.Count; i++)
                 {
                     if (days[i].Cost <= 0) continue;
-                    var h = Math.Max(2, (ActualHeight - 3) * days[i].Cost / max);
-                    dc.DrawRoundedRectangle(Brush(i == days.Count - 1 ? theme.Accent : Theme.WithAlpha(theme.Accent, 0.6)), null,
-                        new Rect(i * step + 2, ActualHeight - h, Math.Max(1, step - 4), h), 2, 2);
+                    var h = Math.Max(2, Math.Round((ActualHeight - 3) * days[i].Cost / max));
+                    var x = Math.Round(i * step + 1.5);
+                    var barW = Math.Max(2, Math.Round(step - 3));
+                    dc.DrawRoundedRectangle(Brush(i == days.Count - 1 ? theme.Cyan : Theme.WithAlpha(theme.Cyan, theme.Light ? 0.68 : 0.62)), null,
+                        new Rect(x, ActualHeight - h, barW, h), 1.5, 1.5);
                 }
             }
         }

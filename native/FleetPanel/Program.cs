@@ -116,6 +116,7 @@ namespace FleetPanel
             if (page == "settings") view.ShowSettings();
             else if (page == "dashboard") { view.ShowDashboard(); view.SetFrame(900, 900); }
             else if (page == "dashboard-full") view.ShowDashboard();
+            else if (page == "resets-open") view.ShowResetsOpen();
             else if (page.StartsWith("detail:")) view.Select(page.Substring("detail:".Length));
             var root = view.Root;
             // Twice: the first pass sizes the card, which then pins the backdrop to it.

@@ -63,6 +63,9 @@ try {
     Copy-Item (Join-Path $root "LICENSE") $out
     Copy-Item (Join-Path $root "README.md") $out
     Copy-Item $thirdPartyNotices $out
+    $fontNotices = Join-Path $out 'native/FleetPanel/Assets'
+    New-Item -ItemType Directory -Force $fontNotices | Out-Null
+    Copy-Item (Join-Path $root 'native/FleetPanel/Assets/*-OFL.txt') $fontNotices
     Copy-Item (Join-Path $root "docs") $out -Recurse -Force
     Copy-Item (Join-Path $root "providers.example.json") $out
     Copy-Item (Join-Path $root "CHANGELOG.md") $out
