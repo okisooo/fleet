@@ -696,7 +696,7 @@ namespace FleetPanel
                 stack.Children.Add(Button("Open billing", "View prepaid credits in Claude Console", () => ActionClicked?.Invoke("anthropic-billing")));
                 return stack;
             }
-            var limits = Limits(p);
+            var limits = p.Id == "antigrav" && p.Glance != null ? null : Limits(p);
             if (limits != null)
             {
                 stack.Children.Add(limits);
@@ -940,7 +940,7 @@ namespace FleetPanel
         /// lately (Fleet's own readings), how that compares with an even pace, and
         /// when it resets.
         /// </summary>
-        private FrameworkElement Limits(Provider p)
+        private FrameworkElement Limits(Provider p, bool showGroups = false)
         {
             // API credits without a balance are only a sentence, and reset tokens get
             // their own block: those blocks say it.
@@ -966,13 +966,23 @@ namespace FleetPanel
                 Grid.SetColumn(cell, c);
                 table.Children.Add(cell);
             }
+            string lastGroup = null;
             foreach (var item in rows)
             {
+                if (showGroups && item.Group != "" && item.Group != lastGroup)
+                {
+                    var groupRow = table.RowDefinitions.Count;
+                    table.RowDefinitions.Add(new RowDefinition { Height = new GridLength(20) });
+                    var group = Text(item.Group, 12, theme.Text, FontWeights.SemiBold);
+                    Grid.SetColumnSpan(group, 4);
+                    Cell(table, groupRow, 0, group, HorizontalAlignment.Left);
+                }
+                lastGroup = item.Group;
                 var row = item.Row;
                 var r = table.RowDefinitions.Count;
                 table.RowDefinitions.Add(new RowDefinition { Height = new GridLength(20) });
                 var name = ShortLabel(row);
-                var label = item.Group != "" ? item.Group + " " + LowerFirst(name) : name;
+                var label = !showGroups && item.Group != "" ? item.Group + " " + LowerFirst(name) : name;
                 label = label.Length > 0 ? char.ToUpperInvariant(label[0]) + label.Substring(1) : "Usage";
                 var labelCell = Text(label, 12, theme.TextSecondary);
                 labelCell.ToolTip = label;

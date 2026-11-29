@@ -158,7 +158,13 @@ namespace FleetPanel
             }
             AutomationName(grid, p.Name + ", " + row.Short + ", " + (blocked ? "limit reached" : Figure(row) + " " + Units)
                 + (at != null ? ", resets " + Clock.When(at) : ""));
-            return grid;
+            if (p.Id != "antigrav") return grid;
+
+            var summary = new StackPanel();
+            summary.Children.Add(grid);
+            var limits = Limits(p, showGroups: true);
+            if (limits != null) summary.Children.Add(limits);
+            return summary;
         }
 
         /// <summary>Where to redeem, short enough to share a line.</summary>
