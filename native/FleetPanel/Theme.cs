@@ -32,7 +32,7 @@ namespace FleetPanel
         // Frozen hardware surface brushes.
         public Brush Faceplate, TitleBar, RaisedRim, RecessRim, BayFill, SubWellFill;
         public Brush MetalFace, MetalHover, MetalPressed;
-        public Brush LcdGlass, LcdCritGlass, LcdCalmGlass, LcdScan, MeterWell;
+        public Brush LcdGlass, LcdCritGlass, LcdCalmGlass, MeterWell;
 
         public static bool SystemIsLight()
         {
@@ -167,7 +167,6 @@ namespace FleetPanel
                         (C(0xFFD6E2EA), 0.0),
                         (C(0xFFEEF4F8), 0.25),
                         (C(0xFFE3ECF2), 1.0)),
-                    LcdScan = ScanBrush(C(0x428DC6D2)),
                     MeterWell = Grad(
                         (C(0xFFC6D6E1), 0.0),
                         (C(0xFFD5E3EC), 0.35),
@@ -269,7 +268,6 @@ namespace FleetPanel
                     (C(0xFF222B33), 0.0),
                     (C(0xFF27323B), 0.30),
                     (C(0xFF212A32), 1.0)),
-                LcdScan = ScanBrush(C(0x3608161A)),
                 MeterWell = Grad(
                     (C(0xFF141B21), 0.0),
                     (C(0xFF182128), 0.45),
@@ -315,23 +313,5 @@ namespace FleetPanel
             return brush;
         }
 
-        private static DrawingBrush ScanBrush(Color line)
-        {
-            var fill = new SolidColorBrush(line);
-            fill.Freeze();
-            var rect = new RectangleGeometry(new Rect(0, 0, 1, 1));
-            rect.Freeze();
-            var drawing = new GeometryDrawing(fill, null, rect);
-            drawing.Freeze();
-            var brush = new DrawingBrush(drawing)
-            {
-                TileMode = TileMode.Tile,
-                ViewportUnits = BrushMappingMode.Absolute,
-                Viewport = new Rect(0, 0, 1, 3),
-                Stretch = Stretch.None,
-            };
-            brush.Freeze();
-            return brush;
-        }
     }
 }

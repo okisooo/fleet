@@ -19,7 +19,7 @@ namespace FleetPanel
 {
     /// <summary>
     /// The Fleet tray flyout, built in native WPF with Aetherware Studio's curved
-    /// cool-metal faceplate, recessed bays, segmented LED meters and cyan DotGothic16
+    /// cool-metal faceplate, recessed bays, segmented LED meters and cyan
     /// LCD readouts (Air in light mode, Dusk in dark mode). Shared by the live parked
     /// window and the offscreen renderer (--render).
     /// </summary>
@@ -37,7 +37,6 @@ namespace FleetPanel
 
         private static readonly Uri PackRoot = new Uri("pack://application:,,,/FleetPanel;component/");
         private static readonly FontFamily UiFont = new FontFamily(PackRoot, "./Assets/#OKISO Sans, Segoe UI");
-        private static readonly FontFamily LcdFont = new FontFamily(PackRoot, "./Assets/#DotGothic16, Consolas");
         private static readonly FontFamily IconFont = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets");
 
         private static readonly IEasingFunction Decelerate = Frozen(new Bezier(0.1, 0.9, 0.2, 1.0));
@@ -1426,17 +1425,10 @@ namespace FleetPanel
                 CornerRadius = new CornerRadius(3.5),
                 Background = crit ? theme.LcdCritGlass : theme.LcdGlass,
             });
-            inner.Children.Add(new Border
-            {
-                CornerRadius = new CornerRadius(3.5),
-                Background = theme.LcdScan,
-                Opacity = theme.Light ? 0.55 : 0.38,
-                IsHitTestVisible = false,
-            });
             var readout = new TextBlock
             {
                 Text = text,
-                FontFamily = LcdFont,
+                FontFamily = UiFont,
                 FontSize = 12,
                 Foreground = Brush(crit ? theme.LcdCritText : theme.LcdText),
                 TextAlignment = TextAlignment.Center,
@@ -1513,7 +1505,7 @@ namespace FleetPanel
                 HorizontalAlignment = HorizontalAlignment.Center,
                 SnapsToDevicePixels = true,
             };
-            RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.NearestNeighbor);
+            RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
             return img;
         }
 

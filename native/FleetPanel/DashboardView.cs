@@ -151,11 +151,10 @@ namespace FleetPanel
         {
             var inner = new Grid();
             inner.Children.Add(new Border { CornerRadius = new CornerRadius(4), Background = theme.LcdGlass });
-            inner.Children.Add(new Border { CornerRadius = new CornerRadius(4), Background = theme.LcdScan, Opacity = theme.Light ? 0.55 : 0.40, IsHitTestVisible = false });
             var readout = new TextBlock
             {
                 Text = text,
-                FontFamily = LcdFont,
+                FontFamily = UiFont,
                 FontSize = fontSize,
                 Foreground = Brush(theme.LcdText),
                 VerticalAlignment = VerticalAlignment.Center,

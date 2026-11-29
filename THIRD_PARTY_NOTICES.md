@@ -31,7 +31,6 @@ provider may require Fleet to change or stop using its mark.
 
 ## interface fonts
 
-The native flyout embeds subsetted builds of:
+The native flyout embeds a subset of:
 
 - **OKISO Sans** — licensed under the SIL Open Font License 1.1 (`native/FleetPanel/Assets/OKISOSans-OFL.txt`).
-- **DotGothic16** — Copyright 2020 The DotGothic16 Project Authors (Fontworks Inc.), licensed under the SIL Open Font License 1.1 (`native/FleetPanel/Assets/DotGothic16-OFL.txt`).
