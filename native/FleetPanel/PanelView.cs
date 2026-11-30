@@ -342,6 +342,7 @@ namespace FleetPanel
         public void PrepareIntro()
         {
             lift.BeginAnimation(TranslateTransform.YProperty, null);
+            if (sliding != null) { CompositionTarget.Rendering -= sliding; sliding = null; }
             card.BeginAnimation(UIElement.OpacityProperty, null);
             card.Opacity = Motion ? 0 : 1;
             lift.Y = Motion ? Drop : 0;
@@ -359,10 +360,8 @@ namespace FleetPanel
                 return;
             }
             busyUntil = DateTime.UtcNow.AddMilliseconds(220);
-            card.CacheMode = new BitmapCache { SnapsToDevicePixels = true };
-            var entrance = Anim(lift.Y, 0, 200, 0, Decelerate);
-            entrance.Completed += (s, e) => card.CacheMode = null;
-            lift.BeginAnimation(TranslateTransform.YProperty, entrance);
+            card.CacheMode = null;
+            Slide(lift.Y, 0, 200, Decelerate, null);
             card.BeginAnimation(UIElement.OpacityProperty, Anim(card.Opacity, 1, 150, 0, Decelerate));
             var started = DateTime.UtcNow;
             var frames = new List<TimeSpan>();
@@ -421,11 +420,37 @@ namespace FleetPanel
         public void PlayOutro(Action finished)
         {
             busyUntil = DateTime.UtcNow.AddMilliseconds(140);
-            card.CacheMode = new BitmapCache { SnapsToDevicePixels = true };
+            card.CacheMode = null;
             card.BeginAnimation(UIElement.OpacityProperty, Anim(card.Opacity, 0, 110, 0, Accelerate));
-            var drop = Anim(lift.Y, Drop, 120, 0, Accelerate);
-            drop.Completed += (s, e) => finished();
-            lift.BeginAnimation(TranslateTransform.YProperty, drop);
+            Slide(lift.Y, Drop, 120, Accelerate, finished);
+        }
+
+        private EventHandler sliding;
+
+        /// <summary>
+        /// Move the card in whole device pixels only. A smooth sub-pixel slide makes
+        /// the compositor resample the aliased text, which looks blurred until it
+        /// stops; stepping by pixels keeps every frame as crisp as the resting one.
+        /// </summary>
+        private void Slide(double from, double to, double ms, IEasingFunction ease, Action done)
+        {
+            lift.BeginAnimation(TranslateTransform.YProperty, null);
+            if (sliding != null) CompositionTarget.Rendering -= sliding;
+            var scale = VisualTreeHelper.GetDpi(Root).DpiScaleY;
+            Func<double, double> snap = y => Math.Round(y * scale) / scale;
+            var started = DateTime.UtcNow;
+            lift.Y = snap(from);
+            sliding = (s, e) =>
+            {
+                var t = Math.Min(1, (DateTime.UtcNow - started).TotalMilliseconds / ms);
+                lift.Y = snap(from + (to - from) * ease.Ease(t));
+                if (t < 1) return;
+                CompositionTarget.Rendering -= sliding;
+                sliding = null;
+                lift.Y = to;
+                done?.Invoke();
+            };
+            CompositionTarget.Rendering += sliding;
         }
 
         public void Spin()
