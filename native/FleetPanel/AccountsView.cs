@@ -134,7 +134,7 @@ namespace FleetPanel
             return chip;
         }
 
-        private static string WindowShortLabel(Row row)
+        internal static string WindowShortLabel(Row row)
         {
             var s = ShortLabel(row);
             if (string.Equals(s, "5-hour", StringComparison.OrdinalIgnoreCase)) return "5-hour";
@@ -638,7 +638,7 @@ namespace FleetPanel
         private const string CreditsLabel = "API credits";
 
         /// <summary>An included API allowance (OpenAI API), if the account has one.</summary>
-        private static Row CreditsRow(Provider p) =>
+        internal static Row CreditsRow(Provider p) =>
             p.AllGroups.Concat(p.Groups).SelectMany(g => g.Rows).FirstOrDefault(r => r.Label == CreditsLabel);
 
         /// <summary>

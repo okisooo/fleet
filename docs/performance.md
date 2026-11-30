@@ -1,6 +1,9 @@
 # panel performance checks
 
-Fleet keeps its existing native WPF panel, controls, fonts, themes and collectors.
+Fleet uses the native Aether Popup renderer for the Usage page. It runs the
+reveal in DirectComposition and ticks countdowns while the popup is open.
+These checks cover the WPF Settings, Dashboard, and optional WPF Usage views.
+Set `FLEET_WPF_POPUP=1` to run the checks against WPF Usage.
 The panel reuses frozen brushes, keeps its controls on timestamp-only model
 updates, and watches cache-file notifications with a one-second recovery timer.
 The normal tray-window message path is unchanged. File notifications are debounced

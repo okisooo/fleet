@@ -21,6 +21,8 @@ secrets-scan.json
 # the native flyout's sources are versioned; its build output is not
 native/*
 !native/FleetPanel/
+!native/AetherPopup/
+native/AetherPopup/target/
 native/FleetPanel/bin/
 native/FleetPanel/obj/
 assets/*

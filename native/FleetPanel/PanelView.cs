@@ -265,6 +265,8 @@ namespace FleetPanel
             Rebuild();
         }
 
+        public Action BackToUsage { get; set; }
+
         public void ShowUsage()
         {
             ClearApiEditor();
@@ -534,7 +536,7 @@ namespace FleetPanel
             var left = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             if (back)
             {
-                var backBtn = BackButton("Back to usage", ShowUsage);
+                var backBtn = BackButton("Back to usage", BackToUsage ?? ShowUsage);
                 backBtn.Margin = new Thickness(0, 0, 7, 0);
                 left.Children.Add(backBtn);
             }

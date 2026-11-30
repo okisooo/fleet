@@ -38,6 +38,10 @@ namespace FleetPanel
                     args.Length > 5 ? double.Parse(args[5], System.Globalization.CultureInfo.InvariantCulture) : 2.0,
                     args.Length > 6 ? args[6] : "usage");
             }
+            if (args.Length == 4 && args[0] == "--native-benchmark")
+            {
+                return NativeBenchmark.Run(args[1], args[2] == "cold", args[3]);
+            }
             var cache = Arg(args, "--cache");
             if (cache == null || !Directory.Exists(cache))
             {
@@ -61,7 +65,8 @@ namespace FleetPanel
                     Note(cache, e.Exception.GetType().FullName + Environment.NewLine + e.Exception.StackTrace);
                 };
                 WatchParent(app);
-                var window = new PanelWindow(cache);
+                var window = new PanelWindow(cache, Array.IndexOf(args, "--wpf-popup") >= 0
+                    || Environment.GetEnvironmentVariable("FLEET_WPF_POPUP") == "1");
                 window.Start();
                 app.Run();
             }

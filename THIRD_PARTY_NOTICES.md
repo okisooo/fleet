@@ -34,3 +34,12 @@ provider may require Fleet to change or stop using its mark.
 The native flyout embeds a subset of:
 
 - **OKISO Sans** — licensed under the SIL Open Font License 1.1 (`native/FleetPanel/Assets/OKISOSans-OFL.txt`).
+
+
+## Native usage popup
+
+`aether_popup.dll` ships with Fleet. It contains the Aether Popup renderer,
+which Fleet vendors under the MIT license, and the [windows-rs](https://github.com/microsoft/windows-rs)
+crates, licensed under either the MIT or Apache 2.0 license. The vendored
+source records its upstream revision and includes the license texts in
+`native/AetherPopup`.
