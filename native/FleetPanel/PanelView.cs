@@ -36,7 +36,7 @@ namespace FleetPanel
         private const double KeyColumn = 90;
 
         private static readonly Uri PackRoot = new Uri("pack://application:,,,/FleetPanel;component/");
-        private static readonly FontFamily UiFont = new FontFamily(PackRoot, "./Assets/#OKISO Sans, Segoe UI");
+        private static readonly FontFamily UiFont = new FontFamily("Tahoma, Segoe UI");
         private static readonly FontFamily IconFont = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets");
 
         private static readonly IEasingFunction Decelerate = Frozen(new Bezier(0.1, 0.9, 0.2, 1.0));
@@ -57,7 +57,7 @@ namespace FleetPanel
         private readonly List<Action> tickers = new List<Action>();
         private readonly Dictionary<string, SectionParts> sections = new Dictionary<string, SectionParts>();
         private readonly Dictionary<string, ImageSource> masks = new Dictionary<string, ImageSource>();
-        private static readonly Dictionary<string, BitmapImage> sprites = new Dictionary<string, BitmapImage>();
+        private static readonly Dictionary<string, BitmapSource> sprites = new Dictionary<string, BitmapSource>();
         private static readonly Dictionary<Color, SolidColorBrush> brushes = new Dictionary<Color, SolidColorBrush>();
         private string renderedKey;
         private readonly RotateTransform spin = new RotateTransform();
@@ -89,6 +89,9 @@ namespace FleetPanel
             this.theme = theme;
             glass = new GlassEffect(theme);
             TextOptions.SetTextFormattingMode(Root, TextFormattingMode.Display);
+            // One-bit, grid-fitted text like XP-era widgets: Tahoma's hinting at whole-pixel
+            // sizes gives hard, even strokes instead of a grey fringe on the transparent window.
+            TextOptions.SetTextRenderingMode(Root, TextRenderingMode.Aliased);
             Root.SnapsToDevicePixels = true;
             Root.UseLayoutRounding = true;
             card.Margin = new Thickness(Margin);
@@ -1265,7 +1268,7 @@ namespace FleetPanel
             if (apiEditing != id) return stack;
             var input = new PasswordBox
             {
-                FontFamily = UiFont, FontSize = 12.5, MaxLength = 1024,
+                FontFamily = UiFont, FontSize = 13, MaxLength = 1024,
                 Padding = new Thickness(8, 5, 8, 5), Margin = new Thickness(RowPad, 4, RowPad, 5),
                 Foreground = Brush(theme.Text), Background = theme.SubWellFill,
                 BorderBrush = Brush(theme.ControlStroke), BorderThickness = new Thickness(1),
@@ -1473,25 +1476,30 @@ namespace FleetPanel
 
         private static Image Sprite(string fileName, double size)
         {
-            BitmapImage bmp;
+            size = Math.Round(size);
+            BitmapSource bmp;
+            var key = fileName + "|" + size;
             lock (sprites)
             {
-                if (!sprites.TryGetValue(fileName, out bmp))
+                if (!sprites.TryGetValue(key, out bmp))
                 {
                     try
                     {
-                        bmp = new BitmapImage();
-                        bmp.BeginInit();
-                        bmp.UriSource = new Uri("pack://application:,,,/FleetPanel;component/Assets/" + fileName, UriKind.Absolute);
-                        bmp.CacheOption = BitmapCacheOption.OnLoad;
-                        bmp.EndInit();
-                        bmp.Freeze();
+                        var decoded = new BitmapImage();
+                        decoded.BeginInit();
+                        decoded.UriSource = new Uri("pack://application:,,,/FleetPanel;component/Assets/" + fileName, UriKind.Absolute);
+                        decoded.CacheOption = BitmapCacheOption.OnLoad;
+                        decoded.EndInit();
+                        var bgra = new FormatConvertedBitmap(decoded, PixelFormats.Bgra32, null, 0);
+                        var raw = new byte[bgra.PixelWidth * bgra.PixelHeight * 4];
+                        bgra.CopyPixels(raw, bgra.PixelWidth * 4, 0);
+                        bmp = Downsample(raw, bgra.PixelWidth, bgra.PixelHeight, (int)size);
                     }
                     catch (Exception)
                     {
                         bmp = null;
                     }
-                    sprites[fileName] = bmp;
+                    sprites[key] = bmp;
                 }
             }
             if (bmp == null) return null;
@@ -1505,8 +1513,63 @@ namespace FleetPanel
                 HorizontalAlignment = HorizontalAlignment.Center,
                 SnapsToDevicePixels = true,
             };
-            RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+            RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.NearestNeighbor);
             return img;
+        }
+
+        /// <summary>
+        /// Area-average a straight-alpha BGRA picture down to px by px (aspect kept,
+        /// centred), so a 64 px sprite or a 1024 px logo lands on whole screen pixels
+        /// instead of being smoothed by the compositor at draw time.
+        /// </summary>
+        private static BitmapSource Downsample(byte[] src, int w, int h, int px)
+        {
+            px = Math.Max(1, px);
+            var scale = Math.Max(w, h) / (double)px;
+            var dw = Math.Max(1, (int)Math.Round(w / scale));
+            var dh = Math.Max(1, (int)Math.Round(h / scale));
+            var offX = (px - dw) / 2;
+            var offY = (px - dh) / 2;
+            var dst = new byte[px * px * 4];
+            for (var dy = 0; dy < dh; dy++)
+            {
+                double y0 = dy * scale, y1 = Math.Min(h, (dy + 1) * scale);
+                for (var dx = 0; dx < dw; dx++)
+                {
+                    double x0 = dx * scale, x1 = Math.Min(w, (dx + 1) * scale);
+                    double a = 0, r = 0, g = 0, b = 0, area = 0;
+                    for (var sy = (int)y0; sy < Math.Ceiling(y1); sy++)
+                    {
+                        var wy = Math.Min(sy + 1, y1) - Math.Max(sy, y0);
+                        if (wy <= 0) continue;
+                        for (var sx = (int)x0; sx < Math.Ceiling(x1); sx++)
+                        {
+                            var wx = Math.Min(sx + 1, x1) - Math.Max(sx, x0);
+                            if (wx <= 0) continue;
+                            var weight = wx * wy;
+                            var i = (sy * w + sx) * 4;
+                            var alpha = src[i + 3] / 255.0;
+                            // Premultiplied, so transparent pixels do not darken the edges.
+                            b += src[i] * alpha * weight;
+                            g += src[i + 1] * alpha * weight;
+                            r += src[i + 2] * alpha * weight;
+                            a += alpha * weight;
+                            area += weight;
+                        }
+                    }
+                    var o = ((dy + offY) * px + dx + offX) * 4;
+                    if (a > 0)
+                    {
+                        dst[o] = (byte)Math.Min(255, Math.Round(b / a));
+                        dst[o + 1] = (byte)Math.Min(255, Math.Round(g / a));
+                        dst[o + 2] = (byte)Math.Min(255, Math.Round(r / a));
+                    }
+                    dst[o + 3] = (byte)Math.Min(255, Math.Round(a / Math.Max(1e-9, area) * 255));
+                }
+            }
+            var bitmap = BitmapSource.Create(px, px, 96, 96, PixelFormats.Bgra32, null, dst, px * 4);
+            bitmap.Freeze();
+            return bitmap;
         }
 
         /// <summary>Recessed Aetherware segmented LED bar with an optional pace marker.</summary>
@@ -1537,36 +1600,34 @@ namespace FleetPanel
                 // Recessed meter well with top shadow and bottom highlight rim.
                 dc.DrawRoundedRectangle(theme.MeterWell, new Pen(theme.RecessRim, 1), new Rect(0.5, y + 0.5, Math.Max(1, w - 1), h - 1), 3.5, 3.5);
 
-                var innerX = 2.5;
-                var innerW = Math.Max(0, w - 5);
-                var segY = y + 2;
-                var segH = h - 4;
-                const double step = 3.8;
-                const double gap = 1.2;
-                var count = Math.Max(6, (int)Math.Floor((innerW + gap) / step));
-                var cellW = (innerW - gap * (count - 1)) / count;
+                // Lay out the LEDs in physical pixels so their edges stay crisp at any DPI.
+                var dpi = VisualTreeHelper.GetDpi(this);
+                var sx = dpi.DpiScaleX;
+                var sy = dpi.DpiScaleY;
+                var left = (int)Math.Ceiling(2.5 * sx);
+                var right = (int)Math.Floor((w - 2.5) * sx);
+                var top = (int)Math.Ceiling((y + 2) * sy);
+                var bottom = (int)Math.Floor((y + h - 2) * sy);
+                var gap = Math.Max(1, (int)Math.Round(sx));
+                var count = Math.Max(1, (right - left + gap) / Math.Max(1, (int)Math.Round(5 * sx)));
                 var litCount = value <= 0 ? 0 : Math.Max(1, (int)Math.Round(count * value / 100.0));
-
+                var available = right - left - gap * (count - 1);
                 var unlitBrush = Brush(theme.LedOff);
                 var litBrush = Brush(fill);
-                var shineBrush = Brush(Theme.WithAlpha(Colors.White, theme.Light ? 0.38 : 0.25));
 
                 for (var i = 0; i < count; i++)
                 {
-                    var x = innerX + i * (cellW + gap);
-                    var rect = new Rect(x, segY, Math.Max(1.4, cellW), segH);
-                    var lit = i < litCount;
-                    dc.DrawRoundedRectangle(lit ? litBrush : unlitBrush, null, rect, 0.7, 0.7);
-                    if (lit && segH >= 4)
-                    {
-                        dc.DrawRectangle(shineBrush, null, new Rect(x, segY, Math.Max(1.4, cellW), 1.1));
-                    }
+                    var start = left + i * gap + i * available / count;
+                    var end = left + i * gap + (i + 1) * available / count;
+                    dc.DrawRectangle(i < litCount ? litBrush : unlitBrush, null,
+                        new Rect(start / sx, top / sy, (end - start) / sx, (bottom - top) / sy));
                 }
 
                 if (pace != null && pace > 0.02 && pace < 0.98)
                 {
-                    var px = Math.Round(innerX + innerW * pace.Value);
-                    dc.DrawRectangle(Brush(theme.PaceTick), null, new Rect(px, y, 1.5, h));
+                    var marker = Math.Round(left + (right - left) * pace.Value);
+                    dc.DrawRectangle(Brush(theme.PaceTick), null,
+                        new Rect(marker / sx, top / sy, gap / sx, (bottom - top) / sy));
                 }
             }
         }
@@ -1834,7 +1895,7 @@ namespace FleetPanel
             {
                 Text = text,
                 FontFamily = UiFont,
-                FontSize = size,
+                FontSize = Px(size),
                 FontWeight = weight ?? FontWeights.Normal,
                 Foreground = Brush(color),
                 VerticalAlignment = VerticalAlignment.Center,
@@ -1849,18 +1910,22 @@ namespace FleetPanel
 
         private static Run Run(string text, double size, Color color, FontWeight? weight = null) => new Run(text)
         {
-            FontFamily = UiFont, FontSize = size, Foreground = Brush(color), FontWeight = weight ?? FontWeights.Normal,
+            FontFamily = UiFont, FontSize = Px(size), Foreground = Brush(color), FontWeight = weight ?? FontWeights.Normal,
         };
+
+        /// <summary>Text sizes land on whole pixels, where the font's hinting applies.</summary>
+        internal static double Px(double size) => Math.Round(size, MidpointRounding.AwayFromZero);
 
         private FrameworkElement Icon(string path, string mark, double size)
         {
-            var mask = LoadMask(path);
+            size = Math.Round(size);
+            var mask = LoadMask(path, (int)size);
             if (mask != null)
             {
-                var brush = new ImageBrush(mask) { Stretch = Stretch.Uniform };
+                var brush = new ImageBrush(mask) { Stretch = Stretch.Fill };
                 brush.Freeze();
-                var glyph = new Rectangle { Width = size, Height = size, Fill = Brush(theme.Text), OpacityMask = brush, VerticalAlignment = VerticalAlignment.Center };
-                RenderOptions.SetBitmapScalingMode(glyph, BitmapScalingMode.HighQuality);
+                var glyph = new Rectangle { Width = size, Height = size, Fill = Brush(theme.Text), OpacityMask = brush, VerticalAlignment = VerticalAlignment.Center, SnapsToDevicePixels = true };
+                RenderOptions.SetBitmapScalingMode(glyph, BitmapScalingMode.NearestNeighbor);
                 return glyph;
             }
             var tile = new Grid { Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center };
@@ -1872,20 +1937,20 @@ namespace FleetPanel
             });
             tile.Children.Add(new TextBlock
             {
-                Text = mark, FontFamily = UiFont, FontSize = Math.Max(7, size * 0.43), FontWeight = FontWeights.Bold,
+                Text = mark, FontFamily = UiFont, FontSize = Px(Math.Max(7, size * 0.43)), FontWeight = FontWeights.Bold,
                 Foreground = Brush(theme.Text), HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
             });
             return tile;
         }
 
-        private ImageSource LoadMask(string path)
+        private ImageSource LoadMask(string path, int px)
         {
             if (string.IsNullOrEmpty(path) || !File.Exists(path))
             {
                 return null;
             }
-            if (masks.TryGetValue(path, out var cached))
+            if (masks.TryGetValue(path + "|" + px, out var cached))
             {
                 return cached;
             }
@@ -1952,16 +2017,14 @@ namespace FleetPanel
                             output[o + 3] = alpha[y * w + x];
                         }
                     }
-                    var bitmap = BitmapSource.Create(square, square, 96, 96, PixelFormats.Bgra32, null, output, square * 4);
-                    bitmap.Freeze();
-                    result = bitmap;
+                    result = Downsample(output, square, square, px);
                 }
             }
             catch (Exception)
             {
                 result = null;
             }
-            masks[path] = result;
+            masks[path + "|" + px] = result;
             return result;
         }
 

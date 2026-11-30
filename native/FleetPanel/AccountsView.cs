@@ -216,7 +216,9 @@ namespace FleetPanel
                         VerticalAlignment = VerticalAlignment.Center,
                     });
                     poolName.Children.Add(Text(group.Title, 11.5, theme.Text, FontWeights.Bold));
-                    poolName.Children.Add(Text("  unused", 10.5, theme.TextTertiary));
+                    // The badges already read 100% (or 0%); "unused" goes in the tooltip so
+                    // whole-pixel Tahoma never truncates it.
+                    poolName.ToolTip = group.Title + " · unused";
                     line.Children.Add(poolName);
 
                     var badges = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };

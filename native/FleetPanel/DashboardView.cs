@@ -155,7 +155,7 @@ namespace FleetPanel
             {
                 Text = text,
                 FontFamily = UiFont,
-                FontSize = fontSize,
+                FontSize = Px(fontSize),
                 Foreground = Brush(theme.LcdText),
                 VerticalAlignment = VerticalAlignment.Center,
                 HorizontalAlignment = HorizontalAlignment.Left,
@@ -360,7 +360,7 @@ namespace FleetPanel
             var table = new Grid { Margin = new Thickness(0, 4, 0, 4) };
             foreach (var width in widths) table.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(width, GridUnitType.Star) });
             DashRow(table, headers);
-            foreach (var label in table.Children.OfType<TextBlock>()) { label.Foreground = Brush(theme.TextTertiary); label.FontSize = 10.5; }
+            foreach (var label in table.Children.OfType<TextBlock>()) { label.Foreground = Brush(theme.TextTertiary); label.FontSize = 11; }
             return table;
         }
 

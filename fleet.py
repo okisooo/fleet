@@ -860,7 +860,30 @@ def _claude_resets_metric(j, now=None):
             back = _epoch(jt.get("next_available_at"))
             if back and back > now:
                 extra.append(f"5-hour back {_day(back)}")
-    return _resets_metric(count, tokens, extra)
+    if not isinstance(ce, dict):
+        return _resets_metric(count, tokens, extra)
+    # The resets block is present: always say where things stand.
+    if count:
+        metric = _resets_metric(count, tokens, extra)
+        lead = f"{count} reset{'s' if count != 1 else ''} left"
+        soonest = metric.get("tokens") or []
+        if soonest:
+            lead += f" · until {_day(soonest[0]['expires'])}"
+        metric["extra"] = " · ".join([lead, *extra])
+        return metric
+    cool = _epoch(ce.get("cooldown_until"))
+    if cool and cool > now:
+        lead = f"Available again {_when(cool)}"
+    else:
+        reason = str(ce.get("ineligible_reason") or "").replace("_", " ").strip()
+        lead = "No resets available" + (f" · {reason[:24]}" if reason else "")
+    return M(RESET_TOKENS, None, cool if cool and cool > now else None, " · ".join([lead, *extra]))
+
+
+def _when(ts):
+    """'Dec 4, 9:16' in local time: a day and a clock for one-off moments."""
+    d = datetime.fromtimestamp(ts)
+    return f"{_day(ts)}, {d.hour}:{d.minute:02}"
 
 
 # ---------- ChatGPT API credits ----------
