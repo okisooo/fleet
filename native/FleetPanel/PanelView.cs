@@ -23,6 +23,18 @@ namespace FleetPanel
     /// LCD readouts (Air in light mode, Dusk in dark mode). Shared by the live parked
     /// window and the offscreen renderer (--render).
     /// </summary>
+    /// <summary>An animatable number whose every tick is handed to a callback.</summary>
+    internal sealed class PixelSlide : Animatable
+    {
+        public static readonly DependencyProperty ValueProperty = DependencyProperty.Register(
+            "Value", typeof(double), typeof(PixelSlide),
+            new PropertyMetadata(0.0, (d, e) => ((PixelSlide)d).Tick?.Invoke((double)e.NewValue)));
+
+        public Action<double> Tick;
+
+        protected override Freezable CreateInstanceCore() => new PixelSlide();
+    }
+
     internal sealed partial class PanelView
     {
         public const double CardWidth = 380;
@@ -47,6 +59,9 @@ namespace FleetPanel
         private readonly Grid card = new Grid { Width = CardWidth, VerticalAlignment = VerticalAlignment.Bottom, HorizontalAlignment = HorizontalAlignment.Center };
         private readonly Pinned pinned = new Pinned();
         private readonly TranslateTransform slabShift = new TranslateTransform();
+        private readonly TranslateTransform counterLift = new TranslateTransform();
+        private readonly PixelSlide slider = new PixelSlide();
+        private readonly List<UIElement> faceLayers = new List<UIElement>();
         private readonly RectangleGeometry glassClip = new RectangleGeometry { RadiusX = Radius, RadiusY = Radius };
         private readonly Image backdrop = new Image { Stretch = Stretch.Fill };
         private readonly GlassEffect glass;
@@ -118,20 +133,22 @@ namespace FleetPanel
             var slab = new Grid { Effect = glass, CacheMode = new BitmapCache { SnapsToDevicePixels = true } };
             slab.Children.Add(frosted);
             pinned.Child = slab;
-            pinned.RenderTransform = slabShift;
+            pinned.RenderTransform = new TransformGroup { Children = { slabShift, counterLift } };
             var glassHost = new Grid { Clip = glassClip, IsHitTestVisible = false };
             glassHost.Children.Add(pinned);
             card.Children.Add(glassHost);
 
             // Continuous Aetherware brushed-metal faceplate + inner top-lit bevel rim.
-            card.Children.Add(new Border
+            var faceplate = new Border
             {
                 CornerRadius = new CornerRadius(Radius),
                 Background = theme.Faceplate,
                 BorderThickness = new Thickness(1),
                 BorderBrush = Brush(theme.Edge),
                 IsHitTestVisible = false,
-            });
+            };
+            card.Children.Add(faceplate);
+            faceLayers.Add(faceplate);
 
             scroller = new ScrollViewer
             {
@@ -146,17 +163,20 @@ namespace FleetPanel
             pages.Children.Add(navigation);
             pages.Children.Add(scroller);
             card.Children.Add(pages);
+            faceLayers.Add(pages);
 
             // Top-most hit-transparent inner raised bevel so the title bar and corners
             // carry a continuous hardware highlight.
-            card.Children.Add(new Border
+            var bevel = new Border
             {
                 Margin = new Thickness(1),
                 CornerRadius = new CornerRadius(Radius - 1),
                 BorderThickness = new Thickness(1),
                 BorderBrush = theme.RaisedRim,
                 IsHitTestVisible = false,
-            });
+            };
+            card.Children.Add(bevel);
+            faceLayers.Add(bevel);
 
             card.SizeChanged += (s, e) => Reframe();
             Root.SizeChanged += (s, e) => Reframe();
@@ -337,32 +357,39 @@ namespace FleetPanel
 
         private static bool Motion => SystemParameters.ClientAreaAnimation;
 
-        private double Drop => 12;
 
         public void PrepareIntro()
         {
-            lift.BeginAnimation(TranslateTransform.YProperty, null);
-            if (sliding != null) { CompositionTarget.Rendering -= sliding; sliding = null; }
+            slider.BeginAnimation(PixelSlide.ValueProperty, null);
+            if (gate != null) { CompositionTarget.Rendering -= gate; gate = null; }
             card.BeginAnimation(UIElement.OpacityProperty, null);
-            card.Opacity = Motion ? 0 : 1;
-            lift.Y = Motion ? Drop : 0;
+            card.Opacity = 1;
+            SetLift(Motion ? Hidden : 0);
+            // Called when the flyout is parked after closing, so the caches are drawn
+            // while nobody is looking and opening only moves finished bitmaps.
+            if (Motion) CacheFace(true);
         }
 
-        public void PlayIntro()
+        public void PlayIntro(Action shown = null)
         {
             if (!Motion)
             {
-                lift.BeginAnimation(TranslateTransform.YProperty, null);
-                lift.Y = 0;
+                slider.BeginAnimation(PixelSlide.ValueProperty, null);
+                SetLift(0);
                 card.Opacity = 1;
                 card.CacheMode = null;
                 IntroMeasured?.Invoke("frames=0 motion=off");
+                shown?.Invoke();
                 return;
             }
             busyUntil = DateTime.UtcNow.AddMilliseconds(220);
             card.CacheMode = null;
-            Slide(lift.Y, 0, 200, Decelerate, null);
-            card.BeginAnimation(UIElement.OpacityProperty, Anim(card.Opacity, 1, 150, 0, Decelerate));
+            card.Opacity = 1;
+            StartWhenSmooth(() =>
+            {
+                busyUntil = DateTime.UtcNow.AddMilliseconds(220);
+                Slide(lift.Y, 0, 200, SlideOut, shown);
+            });
             var started = DateTime.UtcNow;
             var frames = new List<TimeSpan>();
             if (counting != null)
@@ -421,36 +448,89 @@ namespace FleetPanel
         {
             busyUntil = DateTime.UtcNow.AddMilliseconds(140);
             card.CacheMode = null;
-            card.BeginAnimation(UIElement.OpacityProperty, Anim(card.Opacity, 0, 110, 0, Accelerate));
-            Slide(lift.Y, Drop, 120, Accelerate, finished);
+            if (gate != null) { CompositionTarget.Rendering -= gate; gate = null; }
+            CacheFace(true);
+            Slide(lift.Y, Hidden, 140, SlideIn, finished);
         }
 
-        private EventHandler sliding;
+        private static readonly IEasingFunction SlideOut = Frozen(new CubicEase { EasingMode = EasingMode.EaseOut });
+        private static readonly IEasingFunction SlideIn = Frozen(new CubicEase { EasingMode = EasingMode.EaseIn });
+
+        /// <summary>How far below the taskbar edge the card starts: all of it, like an XP
+        /// tray popup rising out of the taskbar.</summary>
+        private double Hidden => Math.Max(card.ActualHeight, 120) + 8;
+
+        /// <summary>Whole device pixels only, so the aliased text is never resampled; the
+        /// glass moves the other way so it stays fixed to the desktop behind it.</summary>
+        private void SetLift(double y)
+        {
+            var scale = VisualTreeHelper.GetDpi(Root).DpiScaleY;
+            lift.Y = Math.Round(y * scale) / scale;
+            counterLift.Y = -lift.Y;
+        }
 
         /// <summary>
-        /// Move the card in whole device pixels only. A smooth sub-pixel slide makes
-        /// the compositor resample the aliased text, which looks blurred until it
-        /// stops; stepping by pixels keeps every frame as crisp as the resting one.
+        /// Slide the card by its full height. The animation ticks at the display's
+        /// refresh rate and every tick lands on a whole pixel, so the motion is smooth
+        /// (dozens of distinct positions) and the text stays as crisp as at rest.
         /// </summary>
+        private EventHandler gate;
+
+        /// <summary>
+        /// Coming back from its parking spot, the window's first frames can stall for
+        /// a tenth of a second or more while Windows and WPF set up its surface on the
+        /// monitor. A slide started then loses most of its motion to the stall and the
+        /// card jumps into place. So the card waits, hidden, until two frames in a row
+        /// arrive on time (or 300 ms pass), and only then slides.
+        /// </summary>
+        private void StartWhenSmooth(Action start)
+        {
+            if (gate != null) CompositionTarget.Rendering -= gate;
+            var opened = DateTime.UtcNow;
+            var last = TimeSpan.Zero;
+            var onTime = 0;
+            gate = (s, e) =>
+            {
+                var at = ((RenderingEventArgs)e).RenderingTime;
+                if (at == last) return;
+                if (last != TimeSpan.Zero) onTime = (at - last).TotalMilliseconds < 25 ? onTime + 1 : 0;
+                last = at;
+                if (onTime < 2 && (DateTime.UtcNow - opened).TotalMilliseconds < 300) return;
+                CompositionTarget.Rendering -= gate;
+                gate = null;
+                start();
+            };
+            CompositionTarget.Rendering += gate;
+        }
+
+        /// <summary>
+        /// While the card slides, the layers above the glass are drawn once into
+        /// bitmaps and only moved, so a frame costs a few blits instead of the whole
+        /// tree. Whole-pixel moves of a pixel-snapped cache are exact copies, so the
+        /// text stays one-bit crisp. Dropped at rest so live updates draw directly.
+        /// </summary>
+        private void CacheFace(bool on)
+        {
+            foreach (var layer in faceLayers)
+            {
+                // A new cache object would throw away a bitmap that is already drawn.
+                if (on && layer.CacheMode != null) continue;
+                layer.CacheMode = on ? new BitmapCache { SnapsToDevicePixels = true, RenderAtScale = 1 } : null;
+            }
+        }
+
         private void Slide(double from, double to, double ms, IEasingFunction ease, Action done)
         {
-            lift.BeginAnimation(TranslateTransform.YProperty, null);
-            if (sliding != null) CompositionTarget.Rendering -= sliding;
-            var scale = VisualTreeHelper.GetDpi(Root).DpiScaleY;
-            Func<double, double> snap = y => Math.Round(y * scale) / scale;
-            var started = DateTime.UtcNow;
-            lift.Y = snap(from);
-            sliding = (s, e) =>
+            slider.Tick = SetLift;
+            var anim = new DoubleAnimation(from, to, TimeSpan.FromMilliseconds(ms)) { EasingFunction = ease, FillBehavior = FillBehavior.Stop };
+            anim.Completed += (s, e) =>
             {
-                var t = Math.Min(1, (DateTime.UtcNow - started).TotalMilliseconds / ms);
-                lift.Y = snap(from + (to - from) * ease.Ease(t));
-                if (t < 1) return;
-                CompositionTarget.Rendering -= sliding;
-                sliding = null;
-                lift.Y = to;
+                SetLift(to);
+                if (to == 0) CacheFace(false);
                 done?.Invoke();
             };
-            CompositionTarget.Rendering += sliding;
+            SetLift(from);
+            slider.BeginAnimation(PixelSlide.ValueProperty, anim);
         }
 
         public void Spin()

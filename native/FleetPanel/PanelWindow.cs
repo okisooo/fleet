@@ -722,23 +722,25 @@ namespace FleetPanel
             var placed = clock.Elapsed.TotalMilliseconds;
             Native.SetWindowPos(hwnd, IntPtr.Zero, placedLeft, placedTop, 0, 0, Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
             var moved = clock.Elapsed.TotalMilliseconds;
-            view.PlayIntro();
-            var shown = clock.Elapsed.TotalMilliseconds;
-            if (!offscreen)
+            // The card slides out first and takes the keyboard once it has landed.
+            // Taking the foreground from the shell can block the UI thread for a tenth
+            // of a second or more; done mid-slide, that froze the motion.
+            view.PlayIntro(() =>
             {
-                // The card goes out first and takes the keyboard right after its first
-                // frame (Input runs below Render). Taking the foreground from the shell
-                // can cost a cold system a tenth of a second, which used to come before
-                // anything was drawn.
-                Dispatcher.BeginInvoke(new Action(() =>
+                if (!open || closing) return;
+                if (!offscreen)
                 {
-                    if (!open || closing) return;
                     Activate();
                     Native.SetForegroundWindow(hwnd);
                     openTiming += string.Format(System.Globalization.CultureInfo.InvariantCulture,
                         "activate_ms={0:F1} ", clock.Elapsed.TotalMilliseconds);
-                }), DispatcherPriority.Input);
-            }
+                }
+                // Live glass and the clocks start once the card has landed, so no
+                // capture thread or text update competes with the slide.
+                StartLiveGlass();
+                clockTimer.Start();
+            });
+            var shown = clock.Elapsed.TotalMilliseconds;
             EventHandler firstFrame = null;
             firstFrame = (s, e) =>
             {
@@ -768,8 +770,6 @@ namespace FleetPanel
                     Touch("refresh.soon");
                     if (!WriteAtomic("panel-heartbeat.json", beat)) WriteDirect("panel-heartbeat.json", beat);
                 });
-                StartLiveGlass();
-                clockTimer.Start();
             }), DispatcherPriority.Background);
         }
 
