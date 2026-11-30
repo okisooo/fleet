@@ -61,7 +61,6 @@ namespace FleetPanel
         private readonly TranslateTransform slabShift = new TranslateTransform();
         private readonly TranslateTransform counterLift = new TranslateTransform();
         private readonly PixelSlide slider = new PixelSlide();
-        private readonly List<UIElement> faceLayers = new List<UIElement>();
         private readonly RectangleGeometry glassClip = new RectangleGeometry { RadiusX = Radius, RadiusY = Radius };
         private readonly Image backdrop = new Image { Stretch = Stretch.Fill };
         private readonly GlassEffect glass;
@@ -148,7 +147,6 @@ namespace FleetPanel
                 IsHitTestVisible = false,
             };
             card.Children.Add(faceplate);
-            faceLayers.Add(faceplate);
 
             scroller = new ScrollViewer
             {
@@ -163,7 +161,6 @@ namespace FleetPanel
             pages.Children.Add(navigation);
             pages.Children.Add(scroller);
             card.Children.Add(pages);
-            faceLayers.Add(pages);
 
             // Top-most hit-transparent inner raised bevel so the title bar and corners
             // carry a continuous hardware highlight.
@@ -176,7 +173,6 @@ namespace FleetPanel
                 IsHitTestVisible = false,
             };
             card.Children.Add(bevel);
-            faceLayers.Add(bevel);
 
             card.SizeChanged += (s, e) => Reframe();
             Root.SizeChanged += (s, e) => Reframe();
@@ -365,9 +361,6 @@ namespace FleetPanel
             card.BeginAnimation(UIElement.OpacityProperty, null);
             card.Opacity = 1;
             SetLift(Motion ? Hidden : 0);
-            // Called when the flyout is parked after closing, so the caches are drawn
-            // while nobody is looking and opening only moves finished bitmaps.
-            if (Motion) CacheFace(true);
         }
 
         public void PlayIntro(Action shown = null)
@@ -449,7 +442,6 @@ namespace FleetPanel
             busyUntil = DateTime.UtcNow.AddMilliseconds(140);
             card.CacheMode = null;
             if (gate != null) { CompositionTarget.Rendering -= gate; gate = null; }
-            CacheFace(true);
             Slide(lift.Y, Hidden, 140, SlideIn, finished);
         }
 
@@ -503,22 +495,6 @@ namespace FleetPanel
             CompositionTarget.Rendering += gate;
         }
 
-        /// <summary>
-        /// While the card slides, the layers above the glass are drawn once into
-        /// bitmaps and only moved, so a frame costs a few blits instead of the whole
-        /// tree. Whole-pixel moves of a pixel-snapped cache are exact copies, so the
-        /// text stays one-bit crisp. Dropped at rest so live updates draw directly.
-        /// </summary>
-        private void CacheFace(bool on)
-        {
-            foreach (var layer in faceLayers)
-            {
-                // A new cache object would throw away a bitmap that is already drawn.
-                if (on && layer.CacheMode != null) continue;
-                layer.CacheMode = on ? new BitmapCache { SnapsToDevicePixels = true, RenderAtScale = 1 } : null;
-            }
-        }
-
         private void Slide(double from, double to, double ms, IEasingFunction ease, Action done)
         {
             slider.Tick = SetLift;
@@ -526,7 +502,6 @@ namespace FleetPanel
             anim.Completed += (s, e) =>
             {
                 SetLift(to);
-                if (to == 0) CacheFace(false);
                 done?.Invoke();
             };
             SetLift(from);
