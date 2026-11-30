@@ -1475,14 +1475,12 @@ class UsageResetTests(unittest.TestCase):
             {"id": "d", "resets_left": 5, "ends_at": iso(now - 60)},
         ]}}
         metric = fleet._claude_resets_metric(payload, now=now)
-        self.assertEqual(metric["extra"], f"3 · next expires {fleet._day(now + 3 * 86400)}")
+        self.assertEqual(metric["extra"], f"3 resets left · until {fleet._day(now + 3 * 86400)}")
         self.assertEqual(metric["tokens"], [{"expires": now + 3 * 86400, "count": 2},
                                             {"expires": now + 9 * 86400, "count": 1}])
 
-    def test_claude_without_resets_has_no_row(self):
+    def test_claude_without_the_resets_block_has_no_row(self):
         self.assertIsNone(fleet._claude_resets_metric({"cedar_ember": None, "juniper_tide": None}))
-        self.assertIsNone(fleet._claude_resets_metric(
-            {"cedar_ember": {"eligible": False, "ineligible_reason": "surface", "grants": []}}))
 
     def test_claude_weekly_five_hour_reset(self):
         now = 1_800_000_000
@@ -1492,6 +1490,30 @@ class UsageResetTests(unittest.TestCase):
         self.assertEqual(fleet._claude_resets_metric(
             {"juniper_tide": {"eligible": True, "available": False, "next_available_at": back}}, now=now)["extra"],
             f"5-hour back {fleet._day(now + 2 * 86400)}")
+
+
+class ClaudeResetLineTests(unittest.TestCase):
+    """With the resets block present, Claude always shows a line."""
+    NOW = 1_800_000_000
+
+    def test_grants_read_as_resets_left_with_expiry(self):
+        end = self.NOW + 5 * 86400
+        iso = datetime.fromtimestamp(end, timezone.utc).isoformat()
+        metric = fleet._claude_resets_metric({"cedar_ember": {"eligible": True, "grants": [
+            {"resets_left": 2, "ends_at": iso}]}}, now=self.NOW)
+        self.assertEqual(metric["extra"], f"2 resets left · until {fleet._day(end)}")
+        self.assertEqual(metric["resets"], end)
+
+    def test_ineligible_or_empty_says_none_with_the_reason(self):
+        metric = fleet._claude_resets_metric({"cedar_ember": {"eligible": False, "ineligible_reason": "plan_not_eligible", "grants": []}}, now=self.NOW)
+        self.assertEqual(metric["extra"], "No resets available · plan not eligible")
+        self.assertEqual(fleet._claude_resets_metric({"cedar_ember": {"grants": []}}, now=self.NOW)["extra"], "No resets available")
+
+    def test_cooldown_says_when_it_is_available_again(self):
+        back = self.NOW + 3600
+        iso = datetime.fromtimestamp(back, timezone.utc).isoformat()
+        metric = fleet._claude_resets_metric({"cedar_ember": {"eligible": True, "grants": [], "cooldown_until": iso}}, now=self.NOW)
+        self.assertEqual(metric["extra"], f"Available again {fleet._when(back)}")
 
 
 class PanelDismissalTests(unittest.TestCase):

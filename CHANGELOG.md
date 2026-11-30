@@ -1,6 +1,15 @@
 # changelog
 
-## unreleased - OpenAI API credits at a glance
+## Unreleased
+
+### Native usage popup
+
+- Usage now opens in a native DirectComposition popup with whole-pixel Tahoma,
+  segmented meters, and live reset countdowns.
+- Settings, API key entry, and Dashboard still use the existing WPF views.
+- Set `FLEET_WPF_POPUP=1` before starting Fleet to use the WPF usage popup.
+
+### OpenAI API credits at a glance
 
 - The OpenAI API credits included with ChatGPT Pro now have their own compact
   **OpenAI API** row beside Claude API, instead of sitting inside Codex's
@@ -10,7 +19,7 @@
   been used since the cycle began and today's (UTC) spend. Without a key the
   row says to add one. Alerts name it "OpenAI API credits".
 
-## unreleased - important first, and a quicker open
+### important first, and a quicker open
 
 - The flyout now puts what matters first. Every account is one compact row:
   the limit that stops it first as a meter with how much is left or used, the
@@ -34,7 +43,7 @@
   time from the click (`input_ms`), the warm-up (`warmed_ms`), and the move and
   focus steps.
 
-## unreleased - resets, reset tokens and ChatGPT API credits
+### resets, reset tokens and ChatGPT API credits
 
 - **Resets** lists every limit window across accounts, soonest first, each
   with its exact local time ("Fri 8:00 AM") and a countdown that ticks while
@@ -63,7 +72,7 @@
   and shows an estimate of what is left, in dollars. **Open billing** opens
   OpenAI Platform billing for the exact balance.
 
-## unreleased - usage-limit resets
+### usage-limit resets
 
 - A second Claude sign-in now gets its own card. T3 Code runs extra Claude
   accounts as Claude Agent instances with their own config folder; Fleet reads
@@ -84,7 +93,7 @@
   range that starts today, so on the 1st Fleet now asks from yesterday and
   leaves that day out of the month's total.
 
-## unreleased - backup API organization
+### backup API organization
 
 - added separate main and backup Claude API credentials and spending rows in
   the existing popup. Keys stay in Windows Credential Manager, with separate
@@ -93,7 +102,7 @@
   reports. Fleet monitors the accounts; it does not route bot inference or
   combine their credit balances.
 
-## unreleased - panel efficiency
+### panel efficiency
 
 - preserved the installed popup's layout, fonts, themes, controls and navigation.
 - kept controls intact on timestamp-only refreshes and reused frozen brushes.

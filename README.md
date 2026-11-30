@@ -13,7 +13,7 @@ without opening each service. a tray meter tracks quota pressure; the native fly
 puts the important first: each account's tightest limit with the exact time it
 resets, then every reset in time order, then balances and what your tokens would
 cost at API prices. click an account for all its limits, pace and spend, or choose
-**Dashboard** to switch to a detailed page inside the same popup. readings are marked **live, cached, or unavailable**, so an
+**Dashboard** for a detailed WPF view. Settings also opens in WPF. Readings are marked **live, cached, or unavailable**, so an
 older result stays visibly older.
 
 <p align="center">
@@ -21,7 +21,7 @@ older result stays visibly older.
     <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
     <img src="docs/screenshot.png" width="400" alt="Fleet flyout with Dashboard button, quota meters, API-price estimates and Claude API spending">
   </picture>
-  <br><sub>v0.4.1 native flyout; sample data. readings depend on your connected accounts.</sub>
+  <br><sub>WPF flyout from v0.4.1 with sample data. Readings depend on your connected accounts.</sub>
 </p>
 
 ## dashboard
@@ -133,8 +133,9 @@ names and artwork remain theirs. see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICE
 
 ## run from source
 
-requires Windows 11, Git, and 64-bit Python 3.13 (used by CI). the flyout uses
-Windows' .NET Framework/WPF. configure providers as above.
+Requires Windows 11, Git, and 64-bit Python 3.13. The usage popup uses
+DirectComposition, and Settings and Dashboard run on .NET Framework 4.8/WPF.
+Configure providers as above.
 
 ```powershell
 git clone https://github.com/okisooo/fleet.git
@@ -152,11 +153,13 @@ diagnostics without opening the flyout:
 ```
 
 `--providers` lists API-key configuration; `--dry` polls and prints readings.
-for the native dashboard and key setup, install a .NET SDK and run
-`dotnet build native\FleetPanel\FleetPanel.csproj -c Release` before launching
-from source. without that build the Python launcher uses the compatibility
-flyout. the release script builds the packaged copy; see
-[building from source](CONTRIBUTING.md#building-a-release-locally).
+Build the managed panel and copy the x64 native DLL beside `FleetPanel.exe`
+for the native usage popup. A missing or incompatible DLL uses the WPF popup.
+The release script builds and packages both components. [Build instructions](CONTRIBUTING.md#building-a-release-locally).
+
+To use the WPF usage popup, set the Windows user environment variable
+`FLEET_WPF_POPUP` to `1`, then quit and relaunch Fleet. When starting
+`FleetPanel.exe` directly, use `--wpf-popup` with `--cache`.
 see [CONTRIBUTING.md](CONTRIBUTING.md) and [CHANGELOG.md](CHANGELOG.md).
 
 ## more from OKISO

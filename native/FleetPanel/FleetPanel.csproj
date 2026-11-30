@@ -5,6 +5,7 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net48</TargetFramework>
+    <DefaultItemExcludes>$(DefaultItemExcludes);obj/**;bin/**</DefaultItemExcludes>
     <UseWPF>true</UseWPF>
     <LangVersion>latest</LangVersion>
     <AssemblyName>FleetPanel</AssemblyName>
@@ -23,9 +24,17 @@
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
 
+  <PropertyGroup>
+    <AetherPopupRoot Condition="'$(AetherPopupRoot)' == ''">$(MSBuildProjectDirectory)/../AetherPopup</AetherPopupRoot>
+  </PropertyGroup>
+
   <ItemGroup>
+    <Compile Include="$(AetherPopupRoot)/bindings/AetherPopup.cs" Link="AetherPopup.cs" />
     <Reference Include="System.Web.Extensions" />
     <EmbeddedResource Include="Glass.ps" LogicalName="Glass.ps" />
+    <Resource Include="Assets\*.ttf" />
+    <Resource Include="Assets\*.png" />
+    <Content Include="Assets\*OFL.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

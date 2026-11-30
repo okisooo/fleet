@@ -18,40 +18,39 @@ using System.Windows.Shapes;
 namespace FleetPanel
 {
     /// <summary>
-    /// The flyout: one acrylic card standing on the taskbar, built from Windows 11's
-    /// own tokens and type ramp, most important first. On top, every account as one
-    /// compact row: the limit that stops it first as a slim meter, the exact local
-    /// time it resets and a live countdown, and a line only when something needs
-    /// attention (AccountsView). Below, the resets across accounts in time order
-    /// with the reset tokens (ResetsView), then what the tokens came to at API list
-    /// prices and the money accounts. A click opens an account in place, the whole
-    /// deal: every limit and how it is pacing, reset tokens, credits, activity over
-    /// the last day, burn rate, spend by span, model and project. Logins that need a
-    /// hand are a row with the fix. Shared by the live window and the offscreen
-    /// renderer, so previews show exactly what ships.
-    ///
-    /// Motion is render-only: the card slides out of the taskbar on a cached layer,
-    /// and a section opens by revealing its height, so frames stay cheap at any
-    /// refresh rate.
+    /// The Fleet tray flyout, built in native WPF with Aetherware Studio's curved
+    /// cool-metal faceplate, recessed bays, segmented LED meters and cyan
+    /// LCD readouts (Air in light mode, Dusk in dark mode). Shared by the live parked
+    /// window and the offscreen renderer (--render).
     /// </summary>
+    /// <summary>An animatable number whose every tick is handed to a callback.</summary>
+    internal sealed class PixelSlide : Animatable
+    {
+        public static readonly DependencyProperty ValueProperty = DependencyProperty.Register(
+            "Value", typeof(double), typeof(PixelSlide),
+            new PropertyMetadata(0.0, (d, e) => ((PixelSlide)d).Tick?.Invoke((double)e.NewValue)));
+
+        public Action<double> Tick;
+
+        protected override Freezable CreateInstanceCore() => new PixelSlide();
+    }
+
     internal sealed partial class PanelView
     {
         public const double CardWidth = 380;
-        // Room for the whole shadow: one that runs past the window edge is cut off
-        // there, and shows as a hard square around the flyout.
+        // Room for the drop shadow inside the offscreen/live column.
         public const double Margin = 28;
         public const double Width = CardWidth + 2 * Margin;
-        public const double Radius = 16;
-        private const double Pad = 18;
-        // Meters line up under the provider's name, past its icon.
-        private const double Indent = 26;
-        private const double KeyColumn = 92;
+        public const double Radius = 9;
+        private const double Pad = 10;
+        // Meters and secondary rows line up past the inlay + provider mark.
+        private const double Indent = 27;
+        private const double KeyColumn = 90;
 
-        private static readonly FontFamily DisplayFont = new FontFamily("Segoe UI Variable Display, Segoe UI");
-        private static readonly FontFamily TextFont = new FontFamily("Segoe UI Variable Text, Segoe UI");
-        private static readonly FontFamily SmallFont = new FontFamily("Segoe UI Variable Small, Segoe UI");
+        private static readonly Uri PackRoot = new Uri("pack://application:,,,/FleetPanel;component/");
+        private static readonly FontFamily UiFont = new FontFamily("Tahoma, Segoe UI");
         private static readonly FontFamily IconFont = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets");
-        // Windows' own curves: things arrive fast and settle; they leave by speeding up.
+
         private static readonly IEasingFunction Decelerate = Frozen(new Bezier(0.1, 0.9, 0.2, 1.0));
         private static readonly IEasingFunction Accelerate = Frozen(new Bezier(0.7, 0.0, 1.0, 0.5));
         private static readonly IEasingFunction Standard = Frozen(new Bezier(0.55, 0.0, 0.1, 1.0));
@@ -60,18 +59,19 @@ namespace FleetPanel
         private readonly Grid card = new Grid { Width = CardWidth, VerticalAlignment = VerticalAlignment.Bottom, HorizontalAlignment = HorizontalAlignment.Center };
         private readonly Pinned pinned = new Pinned();
         private readonly TranslateTransform slabShift = new TranslateTransform();
+        private readonly TranslateTransform counterLift = new TranslateTransform();
+        private readonly PixelSlide slider = new PixelSlide();
         private readonly RectangleGeometry glassClip = new RectangleGeometry { RadiusX = Radius, RadiusY = Radius };
         private readonly Image backdrop = new Image { Stretch = Stretch.Fill };
         private readonly GlassEffect glass;
-        private readonly StackPanel content = new StackPanel();
+        private readonly StackPanel content = new StackPanel { Margin = new Thickness(Pad, 8, Pad, 9) };
         private readonly StackPanel navigation = new StackPanel();
         private readonly ScrollViewer scroller;
         private readonly TranslateTransform lift = new TranslateTransform();
         private readonly List<Action> tickers = new List<Action>();
         private readonly Dictionary<string, SectionParts> sections = new Dictionary<string, SectionParts>();
         private readonly Dictionary<string, ImageSource> masks = new Dictionary<string, ImageSource>();
-        // Frozen brushes are safe to share, including the small custom drawings.
-        // Bound this cache even if a future theme supplies arbitrary colours.
+        private static readonly Dictionary<string, BitmapSource> sprites = new Dictionary<string, BitmapSource>();
         private static readonly Dictionary<Color, SolidColorBrush> brushes = new Dictionary<Color, SolidColorBrush>();
         private string renderedKey;
         private readonly RotateTransform spin = new RotateTransform();
@@ -86,23 +86,16 @@ namespace FleetPanel
         private EventHandler counting;
 
         public event Action RefreshClicked;
-        /// <summary>Raised once the open animation settles, with its measured frame pacing.</summary>
         public event Action<string> IntroMeasured;
-        /// <summary>A fix the user asked for: "claude-sign-in", "grok-renew".</summary>
         public event Action<string> ActionClicked;
-        /// <summary>A setting changed on the settings page: key and new value.</summary>
         public event Action<string, object> SettingChanged;
-        /// <summary>Direct to Windows Credential Manager; never settings or IPC.</summary>
         public event Func<string, string, string> CredentialChanged;
-        /// <summary>The card's rectangle in Root coordinates (DIP), whenever it moves or resizes.</summary>
         public event Action<Rect> CardMoved;
 
         public Grid Root { get; } = new Grid { Width = Width };
 
-        /// <summary>True while motion runs: the window holds new backdrops until it ends.</summary>
         public bool Animating => DateTime.UtcNow < busyUntil;
 
-        /// <summary>Where the card sits in Root (DIP), ignoring the open/close slide.</summary>
         public Rect Card => new Rect(Margin, Math.Max(0, Root.ActualHeight - Margin - card.ActualHeight), card.ActualWidth, card.ActualHeight);
 
         public PanelView(Theme theme)
@@ -110,50 +103,50 @@ namespace FleetPanel
             this.theme = theme;
             glass = new GlassEffect(theme);
             TextOptions.SetTextFormattingMode(Root, TextFormattingMode.Display);
+            // One-bit, grid-fitted text like XP-era widgets: Tahoma's hinting at whole-pixel
+            // sizes gives hard, even strokes instead of a grey fringe on the transparent window.
+            TextOptions.SetTextRenderingMode(Root, TextRenderingMode.Aliased);
             Root.SnapsToDevicePixels = true;
             Root.UseLayoutRounding = true;
             card.Margin = new Thickness(Margin);
             card.RenderTransform = lift;
             Root.Children.Add(card);
 
-            // The shadow is its own cached layer under the glass.
             var shadow = new Border
             {
                 CornerRadius = new CornerRadius(Radius),
                 Background = new SolidColorBrush(theme.Fallback),
                 Effect = new DropShadowEffect
                 {
-                    BlurRadius = 24, ShadowDepth = 5, Direction = 270, Opacity = theme.ShadowOpacity, Color = theme.Shadow,
+                    BlurRadius = 22, ShadowDepth = 4, Direction = 270, Opacity = theme.ShadowOpacity, Color = theme.Shadow,
                     RenderingBias = RenderingBias.Quality,
                 },
                 IsHitTestVisible = false,
             };
             card.Children.Add(Cached(shadow));
 
-            // The capture of what is behind the window, blurred and laid in Windows'
-            // acrylic layers. It is as big as the window and pinned to it, so a section
-            // opening only uncovers more of it: the card's clip moves, nothing redraws.
-            backdrop.Effect = new BlurEffect { Radius = 32, KernelType = KernelType.Gaussian, RenderingBias = RenderingBias.Quality };
-            // The blur overflows its image; clipped on an inner layer, the acrylic only
-            // ever sees the frame's own pixels.
+            backdrop.Effect = new BlurEffect { Radius = 30, KernelType = KernelType.Gaussian, RenderingBias = RenderingBias.Quality };
             var frosted = new Grid { ClipToBounds = true };
             frosted.Children.Add(new Border { Background = new SolidColorBrush(theme.Fallback) });
             frosted.Children.Add(backdrop);
             var slab = new Grid { Effect = glass, CacheMode = new BitmapCache { SnapsToDevicePixels = true } };
             slab.Children.Add(frosted);
             pinned.Child = slab;
-            pinned.RenderTransform = slabShift;
+            pinned.RenderTransform = new TransformGroup { Children = { slabShift, counterLift } };
             var glassHost = new Grid { Clip = glassClip, IsHitTestVisible = false };
             glassHost.Children.Add(pinned);
             card.Children.Add(glassHost);
 
-            card.Children.Add(new Border
+            // Continuous Aetherware brushed-metal faceplate + inner top-lit bevel rim.
+            var faceplate = new Border
             {
                 CornerRadius = new CornerRadius(Radius),
+                Background = theme.Faceplate,
                 BorderThickness = new Thickness(1),
                 BorderBrush = Brush(theme.Edge),
                 IsHitTestVisible = false,
-            });
+            };
+            card.Children.Add(faceplate);
 
             scroller = new ScrollViewer
             {
@@ -163,21 +156,28 @@ namespace FleetPanel
                 PanningMode = PanningMode.VerticalOnly,
                 Focusable = false,
             };
-            var pages = new DockPanel();
+            var pages = new DockPanel { Margin = new Thickness(1) };
             DockPanel.SetDock(navigation, Dock.Top);
             pages.Children.Add(navigation);
             pages.Children.Add(scroller);
-            card.Children.Add(new Border { Padding = new Thickness(Pad, 8, Pad, 10), Child = pages });
+            card.Children.Add(pages);
+
+            // Top-most hit-transparent inner raised bevel so the title bar and corners
+            // carry a continuous hardware highlight.
+            var bevel = new Border
+            {
+                Margin = new Thickness(1),
+                CornerRadius = new CornerRadius(Radius - 1),
+                BorderThickness = new Thickness(1),
+                BorderBrush = theme.RaisedRim,
+                IsHitTestVisible = false,
+            };
+            card.Children.Add(bevel);
 
             card.SizeChanged += (s, e) => Reframe();
             Root.SizeChanged += (s, e) => Reframe();
         }
 
-        /// <summary>
-        /// Window mode: the window is a fixed column above the taskbar, the card stands
-        /// at its bottom, and nothing below <paramref name="clipBottom"/> (the taskbar's
-        /// edge) is drawn, so the card slides out of the taskbar and back into it.
-        /// </summary>
         public void SetFrame(double height, double clipBottom)
         {
             Root.Height = height;
@@ -240,7 +240,6 @@ namespace FleetPanel
             {
                 selected = "";
             }
-            // A scheduled data push must not erase a key while the user types.
             if (page == "settings" && apiEditing != "") return;
             var feedbackChanged = apiFeedback == "Key saved. Checking connection…";
             if (feedbackChanged) apiFeedback = "";
@@ -266,6 +265,8 @@ namespace FleetPanel
             Rebuild();
         }
 
+        public Action BackToUsage { get; set; }
+
         public void ShowUsage()
         {
             ClearApiEditor();
@@ -285,7 +286,6 @@ namespace FleetPanel
             apiEditing = apiFeedback = apiFeedbackId = "";
         }
 
-        /// <summary>For offscreen previews: open one provider's section.</summary>
         public void Select(string id)
         {
             selected = id ?? "";
@@ -303,6 +303,7 @@ namespace FleetPanel
             tickers.Clear();
             sections.Clear();
             scroller.VerticalScrollBarVisibility = ScrollBarVisibility.Hidden;
+
             if (page == "dashboard")
             {
                 navigation.Children.Add(Header("Dashboard", back: true));
@@ -314,15 +315,15 @@ namespace FleetPanel
             }
             if (page == "settings")
             {
-                content.Children.Add(Header("Settings", back: true));
+                navigation.Children.Add(Header("Settings", back: true));
                 content.Children.Add(SettingsPage());
                 Tick();
+                scroller.UpdateLayout();
                 scroller.ScrollToVerticalOffset(offset);
                 return;
             }
-            // Most important first: every account's binding limit and when it resets,
-            // then the resets across accounts, then spend and balances.
-            content.Children.Add(Header("Fleet", back: false));
+
+            navigation.Children.Add(Header("Fleet", back: false));
             var accounts = AccountsCard(data.Providers.Where(p => p.Glance != null).ToList());
             if (accounts != null)
             {
@@ -340,11 +341,10 @@ namespace FleetPanel
             }
             if (data.Providers.Count == 0 && data.Inactive.Count == 0)
             {
-                content.Children.Add(Divider());
-                var empty = Text("No usage to show yet", 12, theme.TextSecondary);
+                var empty = Text("No usage to show yet", 11.5, theme.TextSecondary);
                 empty.Margin = new Thickness(0, 14, 0, 14);
                 empty.HorizontalAlignment = HorizontalAlignment.Center;
-                content.Children.Add(empty);
+                content.Children.Add(BayCard(null, null, empty, "Empty state"));
             }
             content.Children.Add(Footer());
             Tick();
@@ -353,41 +353,38 @@ namespace FleetPanel
 
         // ---------- motion ----------
 
-        /// <summary>Windows' "Animation effects" switch: off means no motion at all.</summary>
         private static bool Motion => SystemParameters.ClientAreaAnimation;
 
-        /// <summary>A short travel keeps large popups from sweeping across the screen.</summary>
-        private double Drop => 12;
 
-        /// <summary>Before showing: the card waits below the taskbar's edge.</summary>
         public void PrepareIntro()
         {
-            lift.BeginAnimation(TranslateTransform.YProperty, null);
+            slider.BeginAnimation(PixelSlide.ValueProperty, null);
+            if (gate != null) { CompositionTarget.Rendering -= gate; gate = null; }
             card.BeginAnimation(UIElement.OpacityProperty, null);
-            card.Opacity = Motion ? 0 : 1;
-            lift.Y = Motion ? Drop : 0;
+            card.Opacity = 1;
+            SetLift(Motion ? Hidden : 0);
         }
 
-        /// <summary>The open: the card rises out of the taskbar and settles.</summary>
-        public void PlayIntro()
+        public void PlayIntro(Action shown = null)
         {
             if (!Motion)
             {
-                lift.BeginAnimation(TranslateTransform.YProperty, null);
-                lift.Y = 0;
+                slider.BeginAnimation(PixelSlide.ValueProperty, null);
+                SetLift(0);
                 card.Opacity = 1;
                 card.CacheMode = null;
                 IntroMeasured?.Invoke("frames=0 motion=off");
+                shown?.Invoke();
                 return;
             }
             busyUntil = DateTime.UtcNow.AddMilliseconds(220);
-            // Cache the whole surface only during travel: nested blur/shadow layers
-            // should not be recomposed at every animation frame. Text is live at rest.
-            card.CacheMode = new BitmapCache { SnapsToDevicePixels = true };
-            var entrance = Anim(lift.Y, 0, 200, 0, Decelerate);
-            entrance.Completed += (s, e) => card.CacheMode = null;
-            lift.BeginAnimation(TranslateTransform.YProperty, entrance);
-            card.BeginAnimation(UIElement.OpacityProperty, Anim(card.Opacity, 1, 150, 0, Decelerate));
+            card.CacheMode = null;
+            card.Opacity = 1;
+            StartWhenSmooth(() =>
+            {
+                busyUntil = DateTime.UtcNow.AddMilliseconds(220);
+                Slide(lift.Y, 0, 200, SlideOut, shown);
+            });
             var started = DateTime.UtcNow;
             var frames = new List<TimeSpan>();
             if (counting != null)
@@ -396,7 +393,6 @@ namespace FleetPanel
             }
             counting = (s, e) =>
             {
-                // Rendering fires more than once per frame; RenderingTime only moves on a real frame.
                 var at = ((RenderingEventArgs)e).RenderingTime;
                 if (frames.Count == 0 || frames[frames.Count - 1] != at)
                 {
@@ -431,7 +427,6 @@ namespace FleetPanel
                 gaps[(int)(gaps.Count * 0.95)], gaps[gaps.Count - 1]);
         }
 
-        /// <summary>Stop everything that runs per frame: nothing renders while closed.</summary>
         public void Rest()
         {
             card.CacheMode = null;
@@ -444,15 +439,75 @@ namespace FleetPanel
             }
         }
 
-        /// <summary>The close: the card drops back into the taskbar, speeding up as it goes.</summary>
         public void PlayOutro(Action finished)
         {
             busyUntil = DateTime.UtcNow.AddMilliseconds(140);
-            card.CacheMode = new BitmapCache { SnapsToDevicePixels = true };
-            card.BeginAnimation(UIElement.OpacityProperty, Anim(card.Opacity, 0, 110, 0, Accelerate));
-            var drop = Anim(lift.Y, Drop, 120, 0, Accelerate);
-            drop.Completed += (s, e) => finished();
-            lift.BeginAnimation(TranslateTransform.YProperty, drop);
+            card.CacheMode = null;
+            if (gate != null) { CompositionTarget.Rendering -= gate; gate = null; }
+            Slide(lift.Y, Hidden, 140, SlideIn, finished);
+        }
+
+        private static readonly IEasingFunction SlideOut = Frozen(new CubicEase { EasingMode = EasingMode.EaseOut });
+        private static readonly IEasingFunction SlideIn = Frozen(new CubicEase { EasingMode = EasingMode.EaseIn });
+
+        /// <summary>How far below the taskbar edge the card starts: all of it, like an XP
+        /// tray popup rising out of the taskbar.</summary>
+        private double Hidden => Math.Max(card.ActualHeight, 120) + 8;
+
+        /// <summary>Whole device pixels only, so the aliased text is never resampled; the
+        /// glass moves the other way so it stays fixed to the desktop behind it.</summary>
+        private void SetLift(double y)
+        {
+            var scale = VisualTreeHelper.GetDpi(Root).DpiScaleY;
+            lift.Y = Math.Round(y * scale) / scale;
+            counterLift.Y = -lift.Y;
+        }
+
+        /// <summary>
+        /// Slide the card by its full height. The animation ticks at the display's
+        /// refresh rate and every tick lands on a whole pixel, so the motion is smooth
+        /// (dozens of distinct positions) and the text stays as crisp as at rest.
+        /// </summary>
+        private EventHandler gate;
+
+        /// <summary>
+        /// Coming back from its parking spot, the window's first frames can stall for
+        /// a tenth of a second or more while Windows and WPF set up its surface on the
+        /// monitor. A slide started then loses most of its motion to the stall and the
+        /// card jumps into place. So the card waits, hidden, until two frames in a row
+        /// arrive on time (or 300 ms pass), and only then slides.
+        /// </summary>
+        private void StartWhenSmooth(Action start)
+        {
+            if (gate != null) CompositionTarget.Rendering -= gate;
+            var opened = DateTime.UtcNow;
+            var last = TimeSpan.Zero;
+            var onTime = 0;
+            gate = (s, e) =>
+            {
+                var at = ((RenderingEventArgs)e).RenderingTime;
+                if (at == last) return;
+                if (last != TimeSpan.Zero) onTime = (at - last).TotalMilliseconds < 25 ? onTime + 1 : 0;
+                last = at;
+                if (onTime < 2 && (DateTime.UtcNow - opened).TotalMilliseconds < 300) return;
+                CompositionTarget.Rendering -= gate;
+                gate = null;
+                start();
+            };
+            CompositionTarget.Rendering += gate;
+        }
+
+        private void Slide(double from, double to, double ms, IEasingFunction ease, Action done)
+        {
+            slider.Tick = SetLift;
+            var anim = new DoubleAnimation(from, to, TimeSpan.FromMilliseconds(ms)) { EasingFunction = ease, FillBehavior = FillBehavior.Stop };
+            anim.Completed += (s, e) =>
+            {
+                SetLift(to);
+                done?.Invoke();
+            };
+            SetLift(from);
+            slider.BeginAnimation(PixelSlide.ValueProperty, anim);
         }
 
         public void Spin()
@@ -469,43 +524,79 @@ namespace FleetPanel
                 FillBehavior = FillBehavior.HoldEnd,
             };
 
-        // ---------- header, totals, footer ----------
+        // ---------- title bar & footer ----------
 
         private UIElement Header(string title, bool back)
         {
-            var grid = new Grid { Height = 46 };
+            var stack = new StackPanel();
+            var grid = new Grid { Height = 36, Margin = new Thickness(Pad, 0, Pad, 0) };
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
             var left = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             if (back)
             {
-                var button = IconButton("", "Back to usage", ShowUsage);
-                button.Margin = new Thickness(-8, 0, 4, 0);
-                left.Children.Add(button);
+                var backBtn = BackButton("Back to usage", BackToUsage ?? ShowUsage);
+                backBtn.Margin = new Thickness(0, 0, 7, 0);
+                left.Children.Add(backBtn);
             }
-            if (!back)
-                left.Children.Add(new Border { Width = 6, Height = 18, CornerRadius = new CornerRadius(3), Background = Brush(theme.Accent), Margin = new Thickness(0, 0, 8, 0) });
-            left.Children.Add(Text(title, 16, theme.Text, FontWeights.SemiBold));
+            else
+            {
+                var led = new Border
+                {
+                    Width = 4, Height = 15, CornerRadius = new CornerRadius(2),
+                    Background = Brush(theme.Cyan),
+                    Margin = new Thickness(1, 0, 7, 0),
+                    VerticalAlignment = VerticalAlignment.Center,
+                };
+                left.Children.Add(led);
+            }
+            left.Children.Add(Text(title, 13.5, theme.Text, FontWeights.Bold));
             grid.Children.Add(left);
+
             if (!back || page == "dashboard")
             {
                 var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
                 if (!back)
                 {
-                    var dashboard = Button("Dashboard", "View more usage in this popup", ShowDashboard);
-                    dashboard.Margin = new Thickness(0, 0, 8, 0);
+                    var dashboard = Button("Dashboard", "View more usage in this popup", ShowDashboard, compact: true);
+                    dashboard.Margin = new Thickness(0, 0, 5, 0);
                     actions.Children.Add(dashboard);
                 }
-                var refresh = IconButton("", "Refresh usage now", () => { Spin(); RefreshClicked?.Invoke(); });
-                ((TextBlock)refresh.Child).RenderTransformOrigin = new Point(0.5, 0.5);
-                ((TextBlock)refresh.Child).RenderTransform = spin;
+                var refresh = SpriteButton("refresh.png", "", "Refresh usage now", () => { Spin(); RefreshClicked?.Invoke(); }, spin);
                 actions.Children.Add(refresh);
-                actions.Children.Add(IconButton("", "Settings", ShowSettings));
-                actions.Margin = new Thickness(0, 0, -8, 0);
+                if (!back)
+                {
+                    var settingsBtn = SpriteButton("gear.png", "", "Settings", ShowSettings);
+                    settingsBtn.Margin = new Thickness(5, 0, 0, 0);
+                    actions.Children.Add(settingsBtn);
+                }
+                else
+                {
+                    var settingsBtn = SpriteButton("gear.png", "", "Settings", ShowSettings);
+                    settingsBtn.Margin = new Thickness(5, 0, 0, 0);
+                    actions.Children.Add(settingsBtn);
+                }
                 Grid.SetColumn(actions, 1);
                 grid.Children.Add(actions);
             }
-            return grid;
+
+            var bar = new Border
+            {
+                Background = theme.TitleBar,
+                BorderBrush = Brush(theme.TitleSeam),
+                BorderThickness = new Thickness(0, 0, 0, 1),
+                CornerRadius = new CornerRadius(Radius - 1, Radius - 1, 0, 0),
+                Child = grid,
+            };
+            stack.Children.Add(bar);
+            stack.Children.Add(new Border
+            {
+                Height = 1,
+                Background = Brush(theme.TitleHighlight),
+                IsHitTestVisible = false,
+            });
+            return stack;
         }
 
         private const string CostNote =
@@ -519,15 +610,15 @@ namespace FleetPanel
 
         private UIElement Footer()
         {
-            var grid = new Grid { Margin = new Thickness(0, 7, 0, 0) };
+            var grid = new Grid { Margin = new Thickness(2, 2, 2, 0) };
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            var when = Text("", 12, theme.TextTertiary);
+            var when = Text("", 10.5, theme.TextTertiary, tabular: true);
             tickers.Add(() => when.Text = "Updated " + Clock.Ago(updated));
             grid.Children.Add(when);
             if (data.Cost && data.Summary?.Today != null)
             {
-                var basis = Text(data.Summary.Estimated ? "Some prices estimated" : "At API list prices", 12, theme.TextTertiary);
+                var basis = Text(data.Summary.Estimated ? "Est. API list prices" : "API list prices", 10.5, theme.TextTertiary);
                 basis.ToolTip = CostNote;
                 Grid.SetColumn(basis, 1);
                 grid.Children.Add(basis);
@@ -554,8 +645,8 @@ namespace FleetPanel
             var hit = new Border
             {
                 Child = summary,
-                Padding = new Thickness(RowPad, 7, RowPad, 7),
-                CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(RowPad, 5, RowPad, 5),
+                CornerRadius = new CornerRadius(5.5),
                 Background = Brushes.Transparent,
             };
             if (Expandable(p))
@@ -576,8 +667,6 @@ namespace FleetPanel
 
         private double Shown(double pct) => Units == "left" ? 100 - pct : pct;
 
-        /// <summary>A meter's figure: dollars for a dollar meter (API credits), used or
-        /// left like the bar beside it; otherwise the percentage.</summary>
         private string Figure(Row row)
         {
             if (row.Amount != null && row.AmountTotal != null)
@@ -593,7 +682,6 @@ namespace FleetPanel
         private static string ResetVerb(Row row) =>
             row.Label == TokenLabel ? "Next one expires" : row.Label == "API credits" ? "Renews" : "Resets";
 
-        /// <summary>"1 expires Wed, Dec 2 at 7:52 AM", one line per expiry.</summary>
         private static string TokenExpiries(Row row) => string.Join("\n",
             row.Tokens.Select(t => Clock.Full(t.Count == 1 ? "1 expires" : t.Count + " expire", t.Expires)));
 
@@ -604,7 +692,6 @@ namespace FleetPanel
             return text.EndsWith(" weekly") ? text.Substring(0, text.Length - " weekly".Length) + " wk" : text;
         }
 
-        /// <summary>True while the provider says one of its reset tokens could be redeemed now.</summary>
         private static bool TokenUsable(Provider p) =>
             p.AllGroups.Concat(p.Groups).SelectMany(g => g.Rows).Any(r => r.Label == TokenLabel && r.Usable > 0);
 
@@ -636,7 +723,7 @@ namespace FleetPanel
             busyUntil = DateTime.UtcNow.AddMilliseconds(300);
             body.Opacity = 0;
             body.BeginAnimation(UIElement.OpacityProperty, Anim(0, 1, 170, 70, Decelerate));
-            parts.Reveal.BeginAnimation(Reveal.ProgressProperty, Anim(parts.Reveal.Progress, 1, 280, 0, Decelerate));
+            parts.Reveal.BeginAnimation(Reveal.ProgressProperty, Anim(parts.Reveal.Progress, 1, 260, 0, Decelerate));
         }
 
         private void Collapse(SectionParts parts)
@@ -651,7 +738,7 @@ namespace FleetPanel
             busyUntil = DateTime.UtcNow.AddMilliseconds(260);
             var body = parts.Reveal.Child;
             body.BeginAnimation(UIElement.OpacityProperty, Anim(body.Opacity, 0, 110, 0, Standard));
-            var shrink = Anim(parts.Reveal.Progress, 0, 220, 0, Standard);
+            var shrink = Anim(parts.Reveal.Progress, 0, 210, 0, Standard);
             shrink.Completed += (s, e) =>
             {
                 if (selected != parts.Provider.Id && parts.Reveal.Child == body)
@@ -662,15 +749,9 @@ namespace FleetPanel
             parts.Reveal.BeginAnimation(Reveal.ProgressProperty, shrink);
         }
 
-        /// <summary>
-        /// The open section, the whole deal for one account: every limit with how it
-        /// is pacing and when it resets, its reset tokens and API credits, then the
-        /// last day's activity and a sheet of the figures behind it: plan, burn rate,
-        /// spend per span, models and projects.
-        /// </summary>
         private FrameworkElement Expanded(Provider p)
         {
-            var stack = new StackPanel { Margin = new Thickness(RowPad + Indent, 0, RowPad, 10), Background = Brushes.Transparent };
+            var inner = new StackPanel { Background = Brushes.Transparent };
             if (p.AccountMode != "")
             {
                 if (p.AccountMode == "spend")
@@ -679,74 +760,100 @@ namespace FleetPanel
                     billing.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(KeyColumn) });
                     billing.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                     foreach (var row in p.Groups.SelectMany(g => g.Rows)) Pair(billing, row.Label, Value(row.Value));
-                    stack.Children.Add(billing);
+                    inner.Children.Add(billing);
                 }
                 var note = Text(p.AccountMode == "spend"
                     ? "Calendar-month spend in UTC. Reports can lag by 5 minutes or more and exclude Priority Tier."
-                    : "Key connected. Add an admin key in Settings to read organization spending.", 12, theme.TextSecondary);
+                    : "Key connected. Add an admin key in Settings to read organization spending.", 11, theme.TextSecondary);
                 note.TextWrapping = TextWrapping.Wrap;
                 note.TextTrimming = TextTrimming.None;
-                note.Margin = new Thickness(0, 4, 0, 6);
-                stack.Children.Add(note);
-                var creditNote = Text("Included Max and Team credits renew on your billing date. View their balance and expiry under Promotional credits in Console.", 12, theme.TextSecondary);
+                note.Margin = new Thickness(0, 4, 0, 5);
+                inner.Children.Add(note);
+                var creditNote = Text("Included Max and Team credits renew on your billing date. View their balance and expiry under Promotional credits in Console.", 11, theme.TextSecondary);
                 creditNote.TextWrapping = TextWrapping.Wrap;
                 creditNote.TextTrimming = TextTrimming.None;
-                creditNote.Margin = new Thickness(0, 0, 0, 8);
-                stack.Children.Add(creditNote);
-                stack.Children.Add(Button("Open billing", "View prepaid credits in Claude Console", () => ActionClicked?.Invoke("anthropic-billing")));
-                return stack;
+                creditNote.Margin = new Thickness(0, 0, 0, 7);
+                inner.Children.Add(creditNote);
+                inner.Children.Add(Button("Open billing", "View prepaid credits in Claude Console", () => ActionClicked?.Invoke("anthropic-billing")));
+                return WrapExpanded(inner);
             }
-            var limits = Limits(p);
+            var limitCount = p.Groups.SelectMany(g => g.Rows)
+                .Count(r => r.Label != CreditsLabel && !(r.Label == TokenLabel && r.Count > 0));
+            var limits = (IsMultiPool(p) || limitCount <= 1) && p.Glance != null ? null : Limits(p);
             if (limits != null)
             {
-                stack.Children.Add(limits);
+                inner.Children.Add(limits);
             }
             var tokens = p.AllGroups.Concat(p.Groups).SelectMany(g => g.Rows).FirstOrDefault(r => r.Label == TokenLabel && r.Count > 0);
             if (tokens != null)
             {
-                stack.Children.Add(Tokens(p, tokens));
+                inner.Children.Add(Tokens(p, tokens));
             }
             var credits = p.AllGroups.Concat(p.Groups).SelectMany(g => g.Rows).FirstOrDefault(r => r.Label == "API credits");
             if (credits != null || p.Note != "")
             {
-                stack.Children.Add(Credits(p, credits));
+                inner.Children.Add(Credits(p, credits));
             }
             var spend = data.Cost ? p.Spend : null;
             var charted = spend != null && spend.Hourly.Count > 1 && spend.Hourly.Any(v => v > 0);
             if (charted)
             {
-                var top = new Grid { Margin = new Thickness(0, stack.Children.Count > 0 ? 14 : 4, 0, 6) };
+                var top = new Grid { Margin = new Thickness(0, inner.Children.Count > 0 ? 10 : 2, 0, 4) };
                 top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                top.Children.Add(Text("Last 24 hours at API prices", 12, theme.TextSecondary));
-                var peak = Text("peak " + Format.Money(spend.Hourly.Max()) + "/h", 12, theme.TextTertiary, tabular: true);
+                top.Children.Add(Text("Last 24 hours at API prices", 11, theme.TextSecondary, FontWeights.SemiBold));
+                var peak = Text("peak " + Format.Money(spend.Hourly.Max()) + "/h", 10.5, theme.TextTertiary, tabular: true);
                 Grid.SetColumn(peak, 1);
                 top.Children.Add(peak);
-                stack.Children.Add(top);
-                stack.Children.Add(new Activity(theme, spend.Hourly) { Height = 40 });
-                var axis = new Grid { Margin = new Thickness(0, 3, 0, 8) };
+                inner.Children.Add(top);
+                inner.Children.Add(new Border
+                {
+                    Child = new Activity(theme, spend.Hourly) { Height = 38 },
+                    Padding = new Thickness(5, 4, 5, 2),
+                    CornerRadius = new CornerRadius(4.5),
+                    Background = theme.BayFill,
+                    BorderBrush = theme.RecessRim,
+                    BorderThickness = new Thickness(1),
+                });
+                var axis = new Grid { Margin = new Thickness(1, 2, 1, 6) };
                 axis.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 axis.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 axis.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                var start = Text("24 h ago", 11, theme.TextTertiary);
-                var middle = Text("12 h", 11, theme.TextTertiary);
+                var start = Text("24 h ago", 10, theme.TextTertiary);
+                var middle = Text("12 h", 10, theme.TextTertiary);
                 middle.HorizontalAlignment = HorizontalAlignment.Center;
-                var end = Text("now", 11, theme.TextTertiary);
+                var end = Text("now", 10, theme.TextTertiary);
                 end.HorizontalAlignment = HorizontalAlignment.Right;
                 Grid.SetColumn(middle, 1);
                 Grid.SetColumn(end, 2);
                 axis.Children.Add(start);
                 axis.Children.Add(middle);
                 axis.Children.Add(end);
-                stack.Children.Add(axis);
+                inner.Children.Add(axis);
             }
 
-            var sheet = new Grid { Margin = new Thickness(0, stack.Children.Count > 0 && !charted ? 10 : 0, 0, 0) };
+            var sheet = new Grid { Margin = new Thickness(0, inner.Children.Count > 0 && !charted ? 8 : 0, 0, 0) };
             sheet.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(KeyColumn) });
             sheet.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             if (p.Plan != "")
             {
                 Pair(sheet, "Plan", Value(p.Plan));
+            }
+            if (IsMultiPool(p))
+            {
+                foreach (var g in p.Groups)
+                {
+                    foreach (var r in g.Rows.Where(x => x.Rate != null && x.Rate >= 0.5))
+                    {
+                        Pair(sheet, g.Title + " " + LowerFirst(ShortLabel(r)),
+                            Value(Math.Round(r.Rate.Value).ToString(CultureInfo.InvariantCulture) + "% / h lately"));
+                    }
+                }
+            }
+            else if (limitCount == 1 && p.Glance?.Row?.Rate != null && p.Glance.Row.Rate >= 0.5)
+            {
+                Pair(sheet, "Recent pace",
+                    Value(Math.Round(p.Glance.Row.Rate.Value).ToString(CultureInfo.InvariantCulture) + "% / h lately"));
             }
             if (spend != null)
             {
@@ -755,7 +862,7 @@ namespace FleetPanel
                     var rate = Value(Format.Money(spend.CostPerHour.Value) + "/h");
                     if (spend.TokensPerMin != null)
                     {
-                        rate.Inlines.Add(Run(" · " + Format.Tokens(spend.TokensPerMin.Value) + " tokens/min", 12, theme.TextSecondary));
+                        rate.Inlines.Add(Run(" · " + Format.Tokens(spend.TokensPerMin.Value) + " tok/min", 11, theme.TextSecondary));
                     }
                     Pair(sheet, "Burn rate", rate);
                 }
@@ -786,37 +893,44 @@ namespace FleetPanel
             }
             if (sheet.Children.Count > 0)
             {
-                stack.Children.Add(sheet);
+                inner.Children.Add(sheet);
             }
             if (spend != null && spend.Estimated)
             {
-                var note = Text("Some models priced by their family's rate.", 11, theme.TextTertiary);
+                var note = Text("Some models priced by their family's rate.", 10.5, theme.TextTertiary);
                 note.Margin = new Thickness(0, 4, 0, 0);
-                stack.Children.Add(note);
+                inner.Children.Add(note);
             }
-            return stack;
+            return WrapExpanded(inner);
         }
 
-        /// <summary>
-        /// An account's reset tokens one by one: when each expires, as a time and a
-        /// countdown, and where to redeem them.
-        /// </summary>
+        private Border WrapExpanded(UIElement child) => new Border
+        {
+            Child = child,
+            Margin = new Thickness(RowPad, 2, RowPad, 6),
+            Padding = new Thickness(9, 7, 9, 8),
+            CornerRadius = new CornerRadius(5.5),
+            Background = theme.SubWellFill,
+            BorderBrush = Brush(theme.Divider),
+            BorderThickness = new Thickness(1),
+        };
+
         private FrameworkElement Tokens(Provider p, Row row)
         {
-            var block = new StackPanel { Margin = new Thickness(0, 10, 0, 0) };
+            var block = new StackPanel { Margin = new Thickness(0, 8, 0, 0) };
             var sheet = new Grid();
             sheet.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(KeyColumn) });
             sheet.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             var count = Value(row.Count.ToString(CultureInfo.InvariantCulture) + " waiting");
             if (row.Usable > 0)
             {
-                count.Inlines.Add(Run(" · " + (row.Usable >= row.Count ? "usable now" : row.Usable + " usable now"), 12, theme.Accent, FontWeights.SemiBold));
+                count.Inlines.Add(Run(" · " + (row.Usable >= row.Count ? "usable now" : row.Usable + " usable now"), 11, theme.Accent, FontWeights.Bold));
             }
             Pair(sheet, TokenLabel, count);
             foreach (var token in row.Tokens)
             {
                 var expires = Value(Clock.When(token.Expires));
-                var countdown = Run("", 12, theme.TextSecondary);
+                var countdown = Run("", 11, theme.TextSecondary);
                 expires.Inlines.Add(countdown);
                 var at = token.Expires;
                 var many = token.Count > 1 ? " · " + token.Count + " tokens" : "";
@@ -825,23 +939,19 @@ namespace FleetPanel
                 Pair(sheet, "Expires", expires);
             }
             block.Children.Add(sheet);
-            var note = Text("Redeem one in " + RedeemIn(p.Name) + "; Fleet only reads them.", 12, theme.TextSecondary);
+            var note = Text("Redeem one in " + RedeemIn(p.Name) + "; Fleet only reads them.", 11, theme.TextSecondary);
             note.TextWrapping = TextWrapping.Wrap;
             note.TextTrimming = TextTrimming.None;
-            note.Margin = new Thickness(0, 4, 0, 0);
+            note.Margin = new Thickness(0, 3, 0, 0);
             block.Children.Add(note);
             return block;
         }
 
         private const string OpenAiAdmin = "openai-admin";
 
-        /// <summary>
-        /// A ChatGPT plan's API credits: what is left and when they renew, how Fleet
-        /// counts them, and the way to the real balance in OpenAI billing.
-        /// </summary>
         private FrameworkElement Credits(Provider p, Row credits)
         {
-            var block = new StackPanel { Margin = new Thickness(0, 10, 0, 0) };
+            var block = new StackPanel { Margin = new Thickness(0, 6, 0, 0) };
             if (credits != null)
             {
                 var sheet = new Grid();
@@ -851,7 +961,7 @@ namespace FleetPanel
                 if (credits.Amount != null && credits.AmountTotal != null)
                 {
                     var used = Value(Format.Money(credits.Amount.Value) + " of " + Format.Money(credits.AmountTotal.Value));
-                    if (credits.Since != null) used.Inlines.Add(Run(" since " + Clock.Date(credits.Since), 12, theme.TextSecondary));
+                    if (credits.Since != null) used.Inlines.Add(Run(" since " + Clock.Date(credits.Since), 11, theme.TextSecondary));
                     Pair(sheet, "Used", used);
                     if (credits.Today != null)
                     {
@@ -863,7 +973,7 @@ namespace FleetPanel
                 if (credits.ResetAt != null)
                 {
                     var renews = Value(Clock.When(credits.ResetAt));
-                    var countdown = Run("", 12, theme.TextSecondary);
+                    var countdown = Run("", 11, theme.TextSecondary);
                     renews.Inlines.Add(countdown);
                     var at = credits.ResetAt;
                     tickers.Add(() => countdown.Text = " · in " + Clock.Left(at));
@@ -874,10 +984,10 @@ namespace FleetPanel
             }
             if (p.Note != "")
             {
-                var note = Text(p.Note, 12, theme.TextSecondary);
+                var note = Text(p.Note, 11, theme.TextSecondary);
                 note.TextWrapping = TextWrapping.Wrap;
                 note.TextTrimming = TextTrimming.None;
-                note.Margin = new Thickness(0, 4, 0, 8);
+                note.Margin = new Thickness(0, 4, 0, 7);
                 block.Children.Add(note);
             }
             if (credits != null)
@@ -906,7 +1016,7 @@ namespace FleetPanel
         private TextBlock Value(string text, bool secondary = false)
         {
             var block = Rich();
-            block.Inlines.Add(Run(text, 12, secondary ? theme.TextSecondary : theme.Text, secondary ? FontWeights.Normal : FontWeights.SemiBold));
+            block.Inlines.Add(Run(text, 11, secondary ? theme.TextSecondary : theme.Text, secondary ? FontWeights.Normal : FontWeights.Bold));
             return block;
         }
 
@@ -917,9 +1027,9 @@ namespace FleetPanel
             var input = t.Input + t.CacheRead + t.CacheWrite;
             if (cacheShare && input > 0 && t.CacheRead > 0)
             {
-                detail += " · " + Format.Percent(t.CacheRead / input) + " from cache";
+                detail += " · " + Format.Percent(t.CacheRead / input) + " cache";
             }
-            block.Inlines.Add(Run(detail, 12, theme.TextSecondary));
+            block.Inlines.Add(Run(detail, 11, theme.TextSecondary));
             return block;
         }
 
@@ -928,22 +1038,15 @@ namespace FleetPanel
             var first = true;
             foreach (var share in shares)
             {
-                if (!first) block.Inlines.Add(Run(" · ", 12, theme.TextTertiary));
-                block.Inlines.Add(Run(share.Name, 12, theme.Text));
-                block.Inlines.Add(Run(" " + (percent ? Format.Percent(share.Part) : Format.Money(share.Cost, compact: true)), 12, theme.TextSecondary));
+                if (!first) block.Inlines.Add(Run(" · ", 11, theme.TextTertiary));
+                block.Inlines.Add(Run(share.Name, 11, theme.Text));
+                block.Inlines.Add(Run(" " + (percent ? Format.Percent(share.Part) : Format.Money(share.Cost, compact: true)), 11, theme.TextSecondary));
                 first = false;
             }
         }
 
-        /// <summary>
-        /// Every limit as one aligned row: how much is used, how fast it is going
-        /// lately (Fleet's own readings), how that compares with an even pace, and
-        /// when it resets.
-        /// </summary>
-        private FrameworkElement Limits(Provider p)
+        private FrameworkElement Limits(Provider p, bool showGroups = false)
         {
-            // API credits without a balance are only a sentence, and reset tokens get
-            // their own block: those blocks say it.
             var rows = p.Groups.SelectMany(g => g.Rows.Select(r => new { Group = g.Title, Row = r }))
                 .Where(x => x.Row.Label != CreditsLabel && !(x.Row.Label == TokenLabel && x.Row.Count > 0))
                 .ToList();
@@ -951,8 +1054,8 @@ namespace FleetPanel
             {
                 return null;
             }
-            var table = new Grid { Margin = new Thickness(0, 2, 0, 0) };
-            foreach (var width in new[] { 74.0, 36, -1, 80 })
+            var table = new Grid { Margin = new Thickness(0, 1, 0, 0) };
+            foreach (var width in new[] { 78.0, 42, -1, 78 })
             {
                 table.ColumnDefinitions.Add(new ColumnDefinition { Width = width < 0 ? new GridLength(1, GridUnitType.Star) : new GridLength(width) });
             }
@@ -960,35 +1063,44 @@ namespace FleetPanel
             table.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             for (var c = 0; c < head.Length; c++)
             {
-                var cell = Text(head[c], 11, theme.TextTertiary);
-                cell.Margin = new Thickness(c == 2 ? 10 : 0, 0, 0, 3);
+                var cell = Text(head[c], 10.5, theme.TextTertiary, FontWeights.SemiBold);
+                cell.Margin = new Thickness(c == 2 ? 8 : 0, 0, 0, 3);
                 cell.HorizontalAlignment = c == 1 || c == 3 ? HorizontalAlignment.Right : HorizontalAlignment.Left;
                 Grid.SetColumn(cell, c);
                 table.Children.Add(cell);
             }
+            string lastGroup = null;
             foreach (var item in rows)
             {
+                if (showGroups && item.Group != "" && item.Group != lastGroup)
+                {
+                    var groupRow = table.RowDefinitions.Count;
+                    table.RowDefinitions.Add(new RowDefinition { Height = new GridLength(19) });
+                    var group = Text(item.Group, 11.5, theme.Text, FontWeights.Bold);
+                    Grid.SetColumnSpan(group, 4);
+                    Cell(table, groupRow, 0, group, HorizontalAlignment.Left);
+                }
+                lastGroup = item.Group;
                 var row = item.Row;
                 var r = table.RowDefinitions.Count;
-                table.RowDefinitions.Add(new RowDefinition { Height = new GridLength(20) });
+                table.RowDefinitions.Add(new RowDefinition { Height = new GridLength(19) });
                 var name = ShortLabel(row);
-                var label = item.Group != "" ? item.Group + " " + LowerFirst(name) : name;
+                var label = !showGroups && item.Group != "" ? item.Group + " " + LowerFirst(name) : name;
                 label = label.Length > 0 ? char.ToUpperInvariant(label[0]) + label.Substring(1) : "Usage";
-                var labelCell = Text(label, 12, theme.TextSecondary);
+                var labelCell = Text(label, 11, theme.TextSecondary);
                 labelCell.ToolTip = label;
                 Cell(table, r, 0, labelCell, HorizontalAlignment.Left);
                 if (row.Pct == null)
                 {
-                    var value = Text(row.Value, 12, theme.Text, FontWeights.SemiBold, tabular: true);
+                    var value = Text(row.Value, 11, theme.Text, FontWeights.Bold, tabular: true);
                     Grid.SetColumnSpan(value, 3);
                     Cell(table, r, 1, value, HorizontalAlignment.Right);
                     continue;
                 }
-                Cell(table, r, 1, Text(Math.Round(Shown(row.Pct.Value)).ToString(CultureInfo.InvariantCulture) + "%", 12, theme.Text, FontWeights.SemiBold, tabular: true), HorizontalAlignment.Right);
+                Cell(table, r, 1, Text(Math.Round(Shown(row.Pct.Value)).ToString(CultureInfo.InvariantCulture) + "%", 11, theme.Text, FontWeights.Bold, tabular: true), HorizontalAlignment.Right);
                 var pace = Pace(row, out var tone);
-                var paceCell = Text(pace, 12, tone);
-                paceCell.Margin = new Thickness(10, 0, 0, 0);
-                // Fleet's own readings say how fast it is filling lately.
+                var paceCell = Text(pace, 11, tone);
+                paceCell.Margin = new Thickness(8, 0, 0, 0);
                 var rate = row.Rate != null && row.Rate >= 0.5 ? "Lately " + Math.Round(row.Rate.Value).ToString(CultureInfo.InvariantCulture) + "% an hour" : "";
                 var paceTip = row.RunoutAt != null ? "At this pace it is used up " + Clock.Full("on", row.RunoutAt) + ", before it resets" : "";
                 paceTip = string.Join(". ", new[] { paceTip, rate }.Where(t => t != ""));
@@ -998,7 +1110,7 @@ namespace FleetPanel
                     ToolTipService.SetInitialShowDelay(paceCell, 400);
                 }
                 Cell(table, r, 2, paceCell, HorizontalAlignment.Left);
-                var reset = Text("", 12, theme.TextSecondary, tabular: true);
+                var reset = Text("", 11, theme.TextSecondary, tabular: true);
                 tickers.Add(() => reset.Text = row.ResetAt == null ? "" : Clock.Day(row.ResetAt));
                 if (row.ResetAt != null)
                 {
@@ -1010,7 +1122,6 @@ namespace FleetPanel
             return table;
         }
 
-        /// <summary>"Weekly" to "weekly" after a group name; an acronym ("API credits") stays.</summary>
         private static string LowerFirst(string text) =>
             text.Length > 1 && char.IsUpper(text[1]) ? text : text.Length > 0 ? char.ToLowerInvariant(text[0]) + text.Substring(1) : text;
 
@@ -1022,7 +1133,6 @@ namespace FleetPanel
             table.Children.Add(element);
         }
 
-        /// <summary>"runs out 11:58 PM", "26% ahead", "45% under", "on pace".</summary>
         private string Pace(Row row, out Color tone)
         {
             tone = theme.TextSecondary;
@@ -1034,7 +1144,7 @@ namespace FleetPanel
             if (row.RunoutAt != null)
             {
                 tone = theme.CautionText;
-                return "runs out " + Clock.Day(row.RunoutAt);
+                return "out " + Clock.Day(row.RunoutAt);
             }
             if (row.Pct == 0)
             {
@@ -1054,7 +1164,7 @@ namespace FleetPanel
         {
             var row = sheet.RowDefinitions.Count;
             sheet.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            var label = Text(key, 12, theme.TextSecondary);
+            var label = Text(key, 11, theme.TextSecondary);
             label.VerticalAlignment = VerticalAlignment.Top;
             label.Margin = new Thickness(0, 2, 8, 2);
             Grid.SetRow(label, row);
@@ -1069,24 +1179,22 @@ namespace FleetPanel
 
         private FrameworkElement InactiveRow(Inactive item)
         {
-            var grid = new Grid { MinHeight = 36, Margin = new Thickness(0, 2, 0, 2) };
+            var grid = new Grid { MinHeight = 28, Margin = new Thickness(0, 1, 0, 1) };
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Indent) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            var icon = Icon(item.Icon, item.Mark, 16);
-            icon.Opacity = 0.6;
-            icon.HorizontalAlignment = HorizontalAlignment.Left;
-            grid.Children.Add(icon);
+            grid.Children.Add(InlayIcon(item.Icon, item.Mark, 14, item.Name, opacity: 0.65));
+
             var text = new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
-            text.Inlines.Add(Run(item.Name, 14, theme.TextSecondary, FontWeights.SemiBold));
-            text.Inlines.Add(Run("  " + item.Label, 12, item.Action != "" ? theme.CautionText : theme.TextTertiary));
+            text.Inlines.Add(Run(item.Name, 12, theme.TextSecondary, FontWeights.Bold));
+            text.Inlines.Add(Run("  " + item.Label, 11, item.Action != "" ? theme.CautionText : theme.TextTertiary));
             text.ToolTip = item.Tooltip;
             Grid.SetColumn(text, 1);
             grid.Children.Add(text);
             if (item.Action != "")
             {
                 var button = Button(item.Action == "claude-sign-in" ? "Sign in" : item.Action == "api-settings" ? "Settings" : "Renew", item.Tooltip,
-                    () => { if (item.Action == "api-settings") ShowSettings(); else ActionClicked?.Invoke(item.Action); });
+                    () => { if (item.Action == "api-settings") ShowSettings(); else ActionClicked?.Invoke(item.Action); }, compact: true);
                 Grid.SetColumn(button, 2);
                 grid.Children.Add(button);
             }
@@ -1097,103 +1205,110 @@ namespace FleetPanel
 
         private UIElement SettingsPage()
         {
-            var stack = new StackPanel { Margin = new Thickness(0, 0, 0, 4) };
-            stack.Children.Add(SectionLabel("Show", first: true));
-            stack.Children.Add(SettingRow("Percentages", null, Segmented(new[] { ("used", "Used"), ("left", "Left") }, Units, value =>
+            var stack = new StackPanel { Margin = new Thickness(0, 0, 0, 2) };
+
+            var showBox = new StackPanel { Margin = new Thickness(4, 2, 4, 2) };
+            showBox.Children.Add(SettingRow("Percentages", null, Segmented(new[] { ("used", "Used"), ("left", "Left") }, Units, value =>
             {
                 units = value;
                 SettingChanged?.Invoke("units", value);
                 Rebuild();
             })));
-            stack.Children.Add(SwitchRow("Cost at API prices",
-                "What your Claude Code and Codex tokens would cost on the API, read from their local logs.",
+            showBox.Children.Add(ListDivider());
+            showBox.Children.Add(SwitchRow("Cost at API prices",
+                "Claude Code and Codex token value from local logs.",
                 data.Cost, on =>
                 {
                     data.Cost = on;
                     SettingChanged?.Invoke("cost", on);
                     Rebuild();
                 }));
+            stack.Children.Add(BayCard("Show", null, showBox, "Display settings", "antigrav"));
 
-            stack.Children.Add(SectionLabel("Claude API", first: false));
-            var apiNote = Text("Included Max and Team credits are shown in Console. An admin key can read organization spend.", 12, theme.TextSecondary);
+            var claudeBox = new StackPanel { Margin = new Thickness(4, 2, 4, 3) };
+            var apiNote = Text("Included Max and Team credits show in Console. An admin key reads organization spend.", 11, theme.TextSecondary);
             apiNote.TextWrapping = TextWrapping.Wrap;
             apiNote.TextTrimming = TextTrimming.None;
-            apiNote.Margin = new Thickness(0, 0, 0, 6);
-            stack.Children.Add(apiNote);
-            stack.Children.Add(ApiKeyRow("anthropic", "API key"));
-            stack.Children.Add(ApiKeyRow("anthropic-admin", "Admin key"));
-            stack.Children.Add(ApiKeyRow("anthropic-backup", "Backup API key"));
-            stack.Children.Add(ApiKeyRow("anthropic-backup-admin", "Backup admin key"));
+            apiNote.Margin = new Thickness(RowPad, 0, RowPad, 5);
+            claudeBox.Children.Add(apiNote);
+            claudeBox.Children.Add(ApiKeyRow("anthropic", "API key"));
+            claudeBox.Children.Add(ApiKeyRow("anthropic-admin", "Admin key"));
+            claudeBox.Children.Add(ApiKeyRow("anthropic-backup", "Backup API key"));
+            claudeBox.Children.Add(ApiKeyRow("anthropic-backup-admin", "Backup admin key"));
             var billingLink = Button("Open billing", "View included credits and expiry in Console; no saved key required",
                 () => ActionClicked?.Invoke("anthropic-billing"));
-            billingLink.Margin = new Thickness(0, 6, 0, 0);
-            stack.Children.Add(billingLink);
-            if (apiFeedbackId != OpenAiAdmin) AddApiFeedback(stack);
+            billingLink.Margin = new Thickness(RowPad, 5, RowPad, 2);
+            claudeBox.Children.Add(billingLink);
+            if (apiFeedbackId != OpenAiAdmin) AddApiFeedback(claudeBox);
+            stack.Children.Add(BayCard("Claude API", null, claudeBox, "Claude API settings", "claude"));
 
-            stack.Children.Add(SectionLabel("ChatGPT API credits", first: false));
-            var creditNote = Text("Pro includes monthly OpenAI API credits that expire on your ChatGPT billing date. "
-                + "An admin key for the API organization they go to lets Fleet show how much is left.", 12, theme.TextSecondary);
+            var openAiBox = new StackPanel { Margin = new Thickness(4, 2, 4, 3) };
+            var creditNote = Text("Pro includes monthly OpenAI API credits. An admin key for the linked API organization lets Fleet count what is left.", 11, theme.TextSecondary);
             creditNote.TextWrapping = TextWrapping.Wrap;
             creditNote.TextTrimming = TextTrimming.None;
-            creditNote.Margin = new Thickness(0, 0, 0, 6);
-            stack.Children.Add(creditNote);
-            stack.Children.Add(ApiKeyRow(OpenAiAdmin, "Admin key"));
+            creditNote.Margin = new Thickness(RowPad, 0, RowPad, 5);
+            openAiBox.Children.Add(creditNote);
+            openAiBox.Children.Add(ApiKeyRow(OpenAiAdmin, "Admin key"));
             var openAiBilling = Button("Open billing", "View the API credit balance in OpenAI Platform billing; no saved key required",
                 () => ActionClicked?.Invoke("openai-billing"));
-            openAiBilling.Margin = new Thickness(0, 6, 0, 0);
-            stack.Children.Add(openAiBilling);
-            if (apiFeedbackId == OpenAiAdmin) AddApiFeedback(stack);
+            openAiBilling.Margin = new Thickness(RowPad, 5, RowPad, 2);
+            openAiBox.Children.Add(openAiBilling);
+            if (apiFeedbackId == OpenAiAdmin) AddApiFeedback(openAiBox);
+            stack.Children.Add(BayCard("ChatGPT API credits", null, openAiBox, "ChatGPT API credit settings", "codex"));
 
-            stack.Children.Add(SectionLabel("Tray icon", first: false));
-            stack.Children.Add(Segmented(new[] { ("bars", "Bars"), ("ring", "Ring"), ("number", "Number") }, data.TrayIcon, value =>
+            var trayBox = new StackPanel { Margin = new Thickness(4, 2, 4, 2) };
+            var segTray = Segmented(new[] { ("bars", "Bars"), ("ring", "Ring"), ("number", "Number") }, data.TrayIcon, value =>
             {
                 data.TrayIcon = value;
                 SettingChanged?.Invoke("tray_icon", value);
                 Rebuild();
-            }));
-
-            stack.Children.Add(SectionLabel("Alerts", first: false));
-            stack.Children.Add(SwitchRow("Notify me",
-                "At 80% and 95%, when a limit will run out before it resets, and when it resets.",
+            });
+            segTray.Margin = new Thickness(RowPad, 2, RowPad, 4);
+            trayBox.Children.Add(segTray);
+            trayBox.Children.Add(ListDivider());
+            trayBox.Children.Add(SwitchRow("Notify me",
+                "At 80% and 95%, before run-out, and on reset.",
                 data.Alerts, on =>
                 {
                     data.Alerts = on;
                     SettingChanged?.Invoke("alerts", on);
                     Rebuild();
                 }));
+            stack.Children.Add(BayCard("Tray & alerts", null, trayBox, "Tray and alert settings", "lilac"));
 
             if (data.Known.Count > 0)
             {
-                stack.Children.Add(SectionLabel("Providers", first: false));
-                foreach (var known in data.Known)
+                var provBox = new StackPanel { Margin = new Thickness(4, 2, 4, 2) };
+                for (var i = 0; i < data.Known.Count; i++)
                 {
-                    var entry = known;
-                    stack.Children.Add(SwitchRow(entry.Name, null, !entry.Hidden, on =>
+                    if (i > 0) provBox.Children.Add(ListDivider());
+                    var entry = data.Known[i];
+                    provBox.Children.Add(SwitchRow(entry.Name, null, !entry.Hidden, on =>
                     {
                         entry.Hidden = !on;
                         SettingChanged?.Invoke("hidden", data.Known.Where(k => k.Hidden).Select(k => k.Id).ToArray());
                         Rebuild();
                     }));
                 }
+                stack.Children.Add(BayCard("Providers", null, provBox, "Provider visibility", "grok"));
             }
-            stack.Children.Add(Divider());
-            var version = Text("Fleet " + typeof(PanelView).Assembly.GetName().Version.ToString(3), 12, theme.TextTertiary);
-            version.Margin = new Thickness(0, 7, 0, 0);
+
+            var version = Text("Fleet " + typeof(PanelView).Assembly.GetName().Version.ToString(3), 10.5, theme.TextTertiary, tabular: true);
+            version.Margin = new Thickness(2, 2, 2, 0);
             stack.Children.Add(version);
             return stack;
         }
 
-        /// <summary>The last key action's result, under the section it belongs to.</summary>
         private void AddApiFeedback(StackPanel stack)
         {
             if (apiFeedback == "")
             {
                 return;
             }
-            var feedback = Text(apiFeedback, 12, theme.TextSecondary);
+            var feedback = Text(apiFeedback, 11, theme.TextSecondary);
             feedback.TextWrapping = TextWrapping.Wrap;
             feedback.TextTrimming = TextTrimming.None;
-            feedback.Margin = new Thickness(0, 4, 0, 4);
+            feedback.Margin = new Thickness(RowPad, 4, RowPad, 2);
             stack.Children.Add(feedback);
         }
 
@@ -1211,7 +1326,7 @@ namespace FleetPanel
                     apiEditing = apiEditing == id ? "" : id;
                     apiFeedback = "";
                     Rebuild();
-                });
+                }, compact: true);
                 connect.IsEnabled = enabled;
                 connect.Opacity = enabled ? 1 : 0.45;
                 actions.Children.Add(connect);
@@ -1225,8 +1340,8 @@ namespace FleetPanel
                         apiFeedbackId = id;
                         apiEditing = "";
                         Rebuild();
-                    });
-                    remove.Margin = new Thickness(6, 0, 0, 0);
+                    }, compact: true);
+                    remove.Margin = new Thickness(5, 0, 0, 0);
                     actions.Children.Add(remove);
                 }
             }
@@ -1235,9 +1350,9 @@ namespace FleetPanel
             if (apiEditing != id) return stack;
             var input = new PasswordBox
             {
-                FontFamily = TextFont, FontSize = 14, MaxLength = 1024,
-                Padding = new Thickness(8, 6, 8, 6), Margin = new Thickness(0, 5, 0, 6),
-                Foreground = Brush(theme.Text), Background = Brush(theme.ControlFill),
+                FontFamily = UiFont, FontSize = 13, MaxLength = 1024,
+                Padding = new Thickness(8, 5, 8, 5), Margin = new Thickness(RowPad, 4, RowPad, 5),
+                Foreground = Brush(theme.Text), Background = theme.SubWellFill,
                 BorderBrush = Brush(theme.ControlStroke), BorderThickness = new Thickness(1),
                 CaretBrush = Brush(theme.Text),
             };
@@ -1245,7 +1360,7 @@ namespace FleetPanel
             input.Loaded += (s, e) => input.Focus();
             AutomationName(input, title + ", hidden key");
             stack.Children.Add(input);
-            var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(RowPad, 0, RowPad, 6) };
             Action save = () =>
             {
                 string error;
@@ -1260,32 +1375,25 @@ namespace FleetPanel
                 apiFeedbackId = id;
                 Rebuild();
             };
-            buttons.Children.Add(Button("Save key", "Save securely and refresh usage", save));
-            var cancel = Button("Cancel", "Discard this key", () => { input.Clear(); apiEditing = ""; Rebuild(); });
-            cancel.Margin = new Thickness(6, 0, 0, 0);
+            buttons.Children.Add(Button("Save key", "Save securely and refresh usage", save, compact: true));
+            var cancel = Button("Cancel", "Discard this key", () => { input.Clear(); apiEditing = ""; Rebuild(); }, compact: true);
+            cancel.Margin = new Thickness(5, 0, 0, 0);
             buttons.Children.Add(cancel);
             input.KeyDown += (s, e) => { if (e.Key == Key.Enter) { save(); e.Handled = true; } };
             stack.Children.Add(buttons);
             return stack;
         }
 
-        private UIElement SectionLabel(string text, bool first)
-        {
-            var label = Text(text, 12, theme.TextSecondary, FontWeights.SemiBold);
-            label.Margin = new Thickness(0, first ? 2 : 14, 0, 6);
-            return label;
-        }
-
         private UIElement SettingRow(string title, string note, UIElement control)
         {
-            var grid = new Grid { MinHeight = 36, Margin = new Thickness(0, 0, 0, 2) };
+            var grid = new Grid { MinHeight = 32, Margin = new Thickness(RowPad, 1, RowPad, 1) };
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
-            text.Children.Add(Text(title, 14, theme.Text));
+            var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 2, 10, 2) };
+            text.Children.Add(Text(title, 12, theme.Text, FontWeights.SemiBold));
             if (note != null)
             {
-                var hint = Text(note, 12, theme.TextSecondary);
+                var hint = Text(note, 10.5, theme.TextSecondary);
                 hint.TextWrapping = TextWrapping.Wrap;
                 hint.TextTrimming = TextTrimming.None;
                 hint.Margin = new Thickness(0, 1, 0, 0);
@@ -1302,28 +1410,41 @@ namespace FleetPanel
             var track = new Border
             {
                 CornerRadius = new CornerRadius(6),
-                Background = Brush(theme.Hover),
-                BorderBrush = Brush(theme.Divider),
+                Background = theme.SubWellFill,
+                BorderBrush = theme.RecessRim,
                 BorderThickness = new Thickness(1),
                 Padding = new Thickness(2),
-                MinWidth = 150,
+                MinWidth = 136,
                 VerticalAlignment = VerticalAlignment.Center,
             };
             var row = new UniformGrid { Rows = 1, Columns = options.Length };
             foreach (var option in options)
             {
                 var on = option.Value == current;
-                var label = Text(option.Text, 13, on ? theme.Text : theme.TextSecondary, on ? FontWeights.SemiBold : FontWeights.Normal);
+                var label = Text(option.Text, 11.5, on ? theme.Text : theme.TextSecondary, on ? FontWeights.Bold : FontWeights.Normal);
                 label.HorizontalAlignment = HorizontalAlignment.Center;
+
+                var innerGrid = new Grid();
+                if (on)
+                {
+                    innerGrid.Children.Add(new Border
+                    {
+                        CornerRadius = new CornerRadius(3.5),
+                        BorderBrush = theme.RaisedRim,
+                        BorderThickness = new Thickness(1),
+                        IsHitTestVisible = false,
+                    });
+                }
+                label.Margin = new Thickness(10, 3, 10, 4);
+                innerGrid.Children.Add(label);
+
                 var segment = new Border
                 {
-                    CornerRadius = new CornerRadius(4),
-                    Background = on ? Brush(theme.Light ? Colors.White : Theme.WithAlpha(Colors.White, 0.09)) : Brushes.Transparent,
-                    BorderBrush = on ? Brush(theme.ControlStroke) : Brushes.Transparent,
+                    CornerRadius = new CornerRadius(4.5),
+                    Background = on ? theme.MetalFace : Brushes.Transparent,
+                    BorderBrush = on ? Brush(theme.HoverBorder) : Brushes.Transparent,
                     BorderThickness = new Thickness(on ? 1 : 0),
-                    Padding = new Thickness(12, 4, 12, 5),
-                    Margin = new Thickness(on ? 0 : 1),
-                    Child = label,
+                    Child = innerGrid,
                     Cursor = on ? Cursors.Arrow : Cursors.Hand,
                 };
                 AutomationName(segment, option.Text);
@@ -1342,24 +1463,33 @@ namespace FleetPanel
 
         private UIElement SwitchRow(string title, string note, bool on, Action<bool> set)
         {
-            // Windows 11's toggle: an outlined pill with a small knob when off, the
-            // accent with a white knob when on.
-            var knob = new Ellipse
+            var capInner = new Grid();
+            capInner.Children.Add(new Border { CornerRadius = new CornerRadius(3), BorderBrush = theme.RaisedRim, BorderThickness = new Thickness(1) });
+            capInner.Children.Add(new Border
             {
-                Width = 12, Height = 12,
-                Fill = Brush(on ? theme.OnAccent : theme.StrongFill),
+                Width = 2, Height = 8, CornerRadius = new CornerRadius(1),
+                Background = Brush(on ? theme.Cyan : theme.StrongStroke),
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            });
+            var cap = new Border
+            {
+                Width = 17, Height = 14, CornerRadius = new CornerRadius(4),
+                Background = theme.MetalFace,
+                BorderBrush = Brush(on ? theme.HoverBorder : theme.ControlStrokeBottom),
+                BorderThickness = new Thickness(1),
                 HorizontalAlignment = on ? HorizontalAlignment.Right : HorizontalAlignment.Left,
                 VerticalAlignment = VerticalAlignment.Center,
+                Child = capInner,
             };
             var toggle = new Border
             {
-                Width = 40, Height = 20, CornerRadius = new CornerRadius(10),
-                Background = on ? Brush(theme.Accent) : Brushes.Transparent,
-                BorderBrush = Brush(on ? theme.Accent : theme.StrongStroke),
+                Width = 38, Height = 19, CornerRadius = new CornerRadius(5.5),
+                Background = on ? theme.LcdGlass : theme.SubWellFill,
+                BorderBrush = theme.RecessRim,
                 BorderThickness = new Thickness(1),
-                Padding = new Thickness(3, 0, 3, 0),
+                Padding = new Thickness(2, 0, 2, 0),
                 VerticalAlignment = VerticalAlignment.Center,
-                Child = knob,
+                Child = cap,
             };
             var row = (Grid)SettingRow(title, note, toggle);
             row.Background = Brushes.Transparent;
@@ -1369,9 +1499,162 @@ namespace FleetPanel
             return row;
         }
 
-        // ---------- building blocks ----------
+        // ---------- Aetherware hardware building blocks ----------
 
-        /// <summary>A slim usage bar with a notch where an even pace would be.</summary>
+        private Border LcdBadge(string text, string state = "calm", double minWidth = 42)
+        {
+            var crit = state == "full" || state == "high";
+            var inner = new Grid();
+            inner.Children.Add(new Border
+            {
+                CornerRadius = new CornerRadius(3.5),
+                Background = crit ? theme.LcdCritGlass : theme.LcdGlass,
+            });
+            var readout = new TextBlock
+            {
+                Text = text,
+                FontFamily = UiFont,
+                FontSize = 12,
+                Foreground = Brush(crit ? theme.LcdCritText : theme.LcdText),
+                TextAlignment = TextAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(5, -1, 5, 0),
+            };
+            Typography.SetNumeralAlignment(readout, FontNumeralAlignment.Tabular);
+            inner.Children.Add(readout);
+
+            return new Border
+            {
+                Height = 19,
+                MinWidth = minWidth,
+                Padding = new Thickness(1),
+                CornerRadius = new CornerRadius(4.5),
+                Background = Brush(crit ? theme.Critical : theme.LcdWellEdge),
+                BorderBrush = theme.RecessRim,
+                BorderThickness = new Thickness(1),
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = inner,
+            };
+        }
+
+        private Border CalmBadge(string text, double minWidth = 0)
+        {
+            var label = Text(text, 10.5, theme.Text, FontWeights.Bold, tabular: true);
+            label.HorizontalAlignment = HorizontalAlignment.Center;
+            label.Margin = new Thickness(6, 0, 6, 0);
+            return new Border
+            {
+                Height = 18,
+                MinWidth = minWidth,
+                CornerRadius = new CornerRadius(4.5),
+                Background = theme.LcdCalmGlass,
+                BorderBrush = theme.RecessRim,
+                BorderThickness = new Thickness(1),
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = label,
+            };
+        }
+
+        private static Image Sprite(string fileName, double size)
+        {
+            size = Math.Round(size);
+            BitmapSource bmp;
+            var key = fileName + "|" + size;
+            lock (sprites)
+            {
+                if (!sprites.TryGetValue(key, out bmp))
+                {
+                    try
+                    {
+                        var decoded = new BitmapImage();
+                        decoded.BeginInit();
+                        decoded.UriSource = new Uri("pack://application:,,,/FleetPanel;component/Assets/" + fileName, UriKind.Absolute);
+                        decoded.CacheOption = BitmapCacheOption.OnLoad;
+                        decoded.EndInit();
+                        var bgra = new FormatConvertedBitmap(decoded, PixelFormats.Bgra32, null, 0);
+                        var raw = new byte[bgra.PixelWidth * bgra.PixelHeight * 4];
+                        bgra.CopyPixels(raw, bgra.PixelWidth * 4, 0);
+                        bmp = Downsample(raw, bgra.PixelWidth, bgra.PixelHeight, (int)size);
+                    }
+                    catch (Exception)
+                    {
+                        bmp = null;
+                    }
+                    sprites[key] = bmp;
+                }
+            }
+            if (bmp == null) return null;
+            var img = new Image
+            {
+                Source = bmp,
+                Width = size,
+                Height = size,
+                Stretch = Stretch.Uniform,
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                SnapsToDevicePixels = true,
+            };
+            RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.NearestNeighbor);
+            return img;
+        }
+
+        /// <summary>
+        /// Area-average a straight-alpha BGRA picture down to px by px (aspect kept,
+        /// centred), so a 64 px sprite or a 1024 px logo lands on whole screen pixels
+        /// instead of being smoothed by the compositor at draw time.
+        /// </summary>
+        private static BitmapSource Downsample(byte[] src, int w, int h, int px)
+        {
+            px = Math.Max(1, px);
+            var scale = Math.Max(w, h) / (double)px;
+            var dw = Math.Max(1, (int)Math.Round(w / scale));
+            var dh = Math.Max(1, (int)Math.Round(h / scale));
+            var offX = (px - dw) / 2;
+            var offY = (px - dh) / 2;
+            var dst = new byte[px * px * 4];
+            for (var dy = 0; dy < dh; dy++)
+            {
+                double y0 = dy * scale, y1 = Math.Min(h, (dy + 1) * scale);
+                for (var dx = 0; dx < dw; dx++)
+                {
+                    double x0 = dx * scale, x1 = Math.Min(w, (dx + 1) * scale);
+                    double a = 0, r = 0, g = 0, b = 0, area = 0;
+                    for (var sy = (int)y0; sy < Math.Ceiling(y1); sy++)
+                    {
+                        var wy = Math.Min(sy + 1, y1) - Math.Max(sy, y0);
+                        if (wy <= 0) continue;
+                        for (var sx = (int)x0; sx < Math.Ceiling(x1); sx++)
+                        {
+                            var wx = Math.Min(sx + 1, x1) - Math.Max(sx, x0);
+                            if (wx <= 0) continue;
+                            var weight = wx * wy;
+                            var i = (sy * w + sx) * 4;
+                            var alpha = src[i + 3] / 255.0;
+                            // Premultiplied, so transparent pixels do not darken the edges.
+                            b += src[i] * alpha * weight;
+                            g += src[i + 1] * alpha * weight;
+                            r += src[i + 2] * alpha * weight;
+                            a += alpha * weight;
+                            area += weight;
+                        }
+                    }
+                    var o = ((dy + offY) * px + dx + offX) * 4;
+                    if (a > 0)
+                    {
+                        dst[o] = (byte)Math.Min(255, Math.Round(b / a));
+                        dst[o + 1] = (byte)Math.Min(255, Math.Round(g / a));
+                        dst[o + 2] = (byte)Math.Min(255, Math.Round(r / a));
+                    }
+                    dst[o + 3] = (byte)Math.Min(255, Math.Round(a / Math.Max(1e-9, area) * 255));
+                }
+            }
+            var bitmap = BitmapSource.Create(px, px, 96, 96, PixelFormats.Bgra32, null, dst, px * 4);
+            bitmap.Freeze();
+            return bitmap;
+        }
+
+        /// <summary>Recessed Aetherware segmented LED bar with an optional pace marker.</summary>
         private sealed class Meter : FrameworkElement
         {
             private readonly Theme theme;
@@ -1385,29 +1668,53 @@ namespace FleetPanel
                 this.value = Math.Max(0, Math.Min(100, value));
                 this.fill = fill;
                 this.pace = pace;
-                Height = 10;
+                Height = 11;
                 SnapsToDevicePixels = true;
             }
 
             protected override void OnRender(DrawingContext dc)
             {
                 var w = ActualWidth;
-                var y = Math.Round(ActualHeight / 2) - 2;
-                dc.DrawRoundedRectangle(Brush(theme.Track), null, new Rect(0, y, w, 4), 2, 2);
-                if (value > 0)
+                if (w < 8) return;
+                var h = 9.0;
+                var y = Math.Round((ActualHeight - h) / 2);
+
+                // Recessed meter well with top shadow and bottom highlight rim.
+                dc.DrawRoundedRectangle(theme.MeterWell, new Pen(theme.RecessRim, 1), new Rect(0.5, y + 0.5, Math.Max(1, w - 1), h - 1), 3.5, 3.5);
+
+                // Lay out the LEDs in physical pixels so their edges stay crisp at any DPI.
+                var dpi = VisualTreeHelper.GetDpi(this);
+                var sx = dpi.DpiScaleX;
+                var sy = dpi.DpiScaleY;
+                var left = (int)Math.Ceiling(2.5 * sx);
+                var right = (int)Math.Floor((w - 2.5) * sx);
+                var top = (int)Math.Ceiling((y + 2) * sy);
+                var bottom = (int)Math.Floor((y + h - 2) * sy);
+                var gap = Math.Max(1, (int)Math.Round(sx));
+                var count = Math.Max(1, (right - left + gap) / Math.Max(1, (int)Math.Round(5 * sx)));
+                var litCount = value <= 0 ? 0 : Math.Max(1, (int)Math.Round(count * value / 100.0));
+                var available = right - left - gap * (count - 1);
+                var unlitBrush = Brush(theme.LedOff);
+                var litBrush = Brush(fill);
+
+                for (var i = 0; i < count; i++)
                 {
-                    var length = Math.Max(4, Math.Round(w * value / 100));
-                    dc.DrawRoundedRectangle(Brush(fill), null, new Rect(0, y, length, 4), 2, 2);
+                    var start = left + i * gap + i * available / count;
+                    var end = left + i * gap + (i + 1) * available / count;
+                    dc.DrawRectangle(i < litCount ? litBrush : unlitBrush, null,
+                        new Rect(start / sx, top / sy, (end - start) / sx, (bottom - top) / sy));
                 }
+
                 if (pace != null && pace > 0.02 && pace < 0.98)
                 {
-                    var x = Math.Round(w * pace.Value);
-                    dc.DrawRectangle(Brush(Theme.WithAlpha(theme.Text, theme.Light ? 0.55 : 0.75)), null, new Rect(x, y - 2, 1, 8));
+                    var marker = Math.Round(left + (right - left) * pace.Value);
+                    dc.DrawRectangle(Brush(theme.PaceTick), null,
+                        new Rect(marker / sx, top / sy, gap / sx, (bottom - top) / sy));
                 }
             }
         }
 
-        /// <summary>A day of hourly bars, oldest first; the current hour in full colour.</summary>
+        /// <summary>24-hour hourly bars inside a recessed studio chart well.</summary>
         private sealed class Activity : FrameworkElement
         {
             private readonly Theme theme;
@@ -1433,8 +1740,8 @@ namespace FleetPanel
                 }
                 const double gap = 2;
                 var bar = (w - gap * (n - 1)) / n;
-                var dim = Brush(Theme.WithAlpha(theme.Accent, 0.55));
-                var full = Brush(theme.Accent);
+                var dim = Brush(Theme.WithAlpha(theme.Cyan, theme.Light ? 0.65 : 0.58));
+                var full = Brush(theme.Cyan);
                 for (var i = 0; i < n; i++)
                 {
                     if (values[i] <= 0)
@@ -1450,8 +1757,6 @@ namespace FleetPanel
             }
         }
 
-        /// <summary>Shows a share of its child's height, clipping the rest: a section
-        /// opens by animating that share, with no layout cost beyond its own subtree.</summary>
         private sealed class Reveal : Decorator
         {
             public static readonly DependencyProperty ProgressProperty = DependencyProperty.Register(
@@ -1482,8 +1787,6 @@ namespace FleetPanel
             }
         }
 
-        /// <summary>Holds its child at a set size (the window's) and asks for none itself:
-        /// the backdrop must never feed its size back into the card's.</summary>
         private sealed class Pinned : Decorator
         {
             public Size Extent;
@@ -1501,7 +1804,6 @@ namespace FleetPanel
             }
         }
 
-        /// <summary>A CSS-style cubic Bézier timing curve, solved by bisection.</summary>
         private sealed class Bezier : EasingFunctionBase
         {
             private readonly double x1, y1, x2, y2;
@@ -1533,79 +1835,152 @@ namespace FleetPanel
             protected override Freezable CreateInstanceCore() => new Bezier(x1, y1, x2, y2);
         }
 
-        private Border IconButton(string glyph, string name, Action click)
+        private Border BackButton(string name, Action click)
         {
-            var text = new TextBlock
+            var path = new System.Windows.Shapes.Path
             {
-                Text = glyph, FontFamily = IconFont, FontSize = 16, Foreground = Brush(theme.Text),
-                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                Data = Geometry.Parse("M 5,0 L 0,4.5 L 5,9"),
+                Stroke = Brush(theme.Text),
+                StrokeThickness = 1.6,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round,
+                StrokeLineJoin = PenLineJoin.Round,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(-1, 0, 0, 0),
             };
+            return RaisedKey(path, 24, 24, name, click);
+        }
+
+        private Border SpriteButton(string spriteFile, string fallbackGlyph, string name, Action click, Transform iconTransform = null)
+        {
+            FrameworkElement icon = Sprite(spriteFile, 14);
+            if (icon == null)
+            {
+                icon = new TextBlock
+                {
+                    Text = fallbackGlyph, FontFamily = IconFont, FontSize = 13, Foreground = Brush(theme.Text),
+                    HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                };
+            }
+            if (iconTransform != null)
+            {
+                icon.RenderTransformOrigin = new Point(0.5, 0.5);
+                icon.RenderTransform = iconTransform;
+            }
+            return RaisedKey(icon, 24, 24, name, click);
+        }
+
+        private Border RaisedKey(UIElement contentChild, double width, double height, string name, Action click)
+        {
+            var rim = new Border
+            {
+                CornerRadius = new CornerRadius(4),
+                BorderBrush = theme.RaisedRim,
+                BorderThickness = new Thickness(1),
+                IsHitTestVisible = false,
+            };
+            var grid = new Grid();
+            grid.Children.Add(rim);
+            grid.Children.Add(contentChild);
+
             var button = new Border
             {
-                Width = 32, Height = 32, CornerRadius = new CornerRadius(4), Background = Brushes.Transparent,
-                Cursor = Cursors.Hand, Child = text, ToolTip = name, Focusable = true,
+                Width = width, Height = height,
+                CornerRadius = new CornerRadius(5),
+                Background = theme.MetalFace,
+                BorderBrush = Brush(theme.ControlStroke),
+                BorderThickness = new Thickness(1),
+                Cursor = Cursors.Hand,
+                Child = grid,
+                ToolTip = name,
+                Focusable = true,
             };
-            button.KeyDown += (s, e) => { if (e.Key == Key.Enter || e.Key == Key.Space) { click(); e.Handled = true; } };
-            button.GotKeyboardFocus += (s, e) => button.Background = Brush(theme.Hover);
-            button.LostKeyboardFocus += (s, e) => button.Background = Brushes.Transparent;
-            AutomationName(button, name);
-            ToolTipService.SetInitialShowDelay(button, 600);
-            button.MouseEnter += (s, e) => button.Background = Brush(theme.Hover);
-            button.MouseLeave += (s, e) => button.Background = Brushes.Transparent;
-            button.PreviewMouseLeftButtonDown += (s, e) => button.Background = Brush(theme.Pressed);
-            OnClick(button, () => click());
+            WireMetalInteractive(button, rim, click);
+            ToolTipService.SetInitialShowDelay(button, 500);
             AutomationName(button, name);
             return button;
         }
 
-        /// <summary>Windows 11's standard button: a light fill and a hairline that is darker at the bottom.</summary>
-        private Border Button(string text, string tip, Action click)
+        /// <summary>Curved Aetherware raised metallic button with top-lit rim and recessed press.</summary>
+        private Border Button(string text, string tip, Action click, bool compact = false)
         {
-            var label = Text(text, 13, theme.Text);
+            var label = Text(text, compact ? 11.5 : 12, theme.Text, FontWeights.Bold);
             label.HorizontalAlignment = HorizontalAlignment.Center;
-            var stroke = new LinearGradientBrush(theme.ControlStroke, theme.ControlStrokeBottom, 90);
-            stroke.Freeze();
+            label.Margin = compact ? new Thickness(9, 0, 9, 1) : new Thickness(12, 4, 12, 5);
+
+            var rim = new Border
+            {
+                CornerRadius = new CornerRadius(4.5),
+                BorderBrush = theme.RaisedRim,
+                BorderThickness = new Thickness(1),
+                IsHitTestVisible = false,
+            };
+            var grid = new Grid();
+            grid.Children.Add(rim);
+            grid.Children.Add(label);
+
             var button = new Border
             {
-                Child = label,
-                Padding = new Thickness(12, 4, 12, 6), CornerRadius = new CornerRadius(4), MinWidth = 72,
-                Background = Brush(theme.ControlFill), BorderBrush = stroke, BorderThickness = new Thickness(1),
-                Cursor = Cursors.Hand, VerticalAlignment = VerticalAlignment.Center, ToolTip = tip,
+                Child = grid,
+                Height = compact ? 24 : double.NaN,
+                MinWidth = compact ? 0 : 68,
+                CornerRadius = new CornerRadius(5.5),
+                Background = theme.MetalFace,
+                BorderBrush = Brush(theme.ControlStroke),
+                BorderThickness = new Thickness(1),
+                Cursor = Cursors.Hand,
+                VerticalAlignment = VerticalAlignment.Center,
+                ToolTip = tip,
                 Focusable = true,
             };
-            button.MouseEnter += (s, e) => button.Background = Brush(theme.ControlHover);
-            button.MouseLeave += (s, e) =>
+            WireMetalInteractive(button, rim, click);
+            AutomationName(button, text);
+            return button;
+        }
+
+        private void WireMetalInteractive(Border face, Border rim, Action click)
+        {
+            face.MouseEnter += (s, e) =>
             {
-                button.Background = Brush(theme.ControlFill);
-                label.Foreground = Brush(theme.Text);
+                face.Background = theme.MetalHover;
+                face.BorderBrush = Brush(theme.HoverBorder);
             };
-            button.PreviewMouseLeftButtonDown += (s, e) =>
+            face.MouseLeave += (s, e) =>
             {
-                button.Background = Brush(theme.ControlPressed);
-                label.Foreground = Brush(theme.TextSecondary);
+                face.Background = theme.MetalFace;
+                face.BorderBrush = Brush(face.IsKeyboardFocused ? theme.FocusBorder : theme.ControlStroke);
+                rim.BorderBrush = theme.RaisedRim;
             };
-            button.PreviewMouseLeftButtonUp += (s, e) =>
+            face.PreviewMouseLeftButtonDown += (s, e) =>
             {
-                button.Background = Brush(button.IsMouseOver ? theme.ControlHover : theme.ControlFill);
-                label.Foreground = Brush(theme.Text);
+                face.Background = theme.MetalPressed;
+                rim.BorderBrush = theme.RecessRim;
             };
-            OnClick(button, click);
-            button.KeyDown += (s, e) =>
+            face.PreviewMouseLeftButtonUp += (s, e) =>
+            {
+                face.Background = face.IsMouseOver ? theme.MetalHover : theme.MetalFace;
+                rim.BorderBrush = theme.RaisedRim;
+            };
+            OnClick(face, click);
+            face.KeyDown += (s, e) =>
             {
                 if (e.Key == Key.Enter || e.Key == Key.Space) { click(); e.Handled = true; }
             };
-            button.GotKeyboardFocus += (s, e) => button.BorderBrush = Brush(theme.Accent);
-            button.LostKeyboardFocus += (s, e) => button.BorderBrush = stroke;
-            AutomationName(button, text);
-            return button;
+            face.GotKeyboardFocus += (s, e) => face.BorderBrush = Brush(theme.FocusBorder);
+            face.LostKeyboardFocus += (s, e) => face.BorderBrush = Brush(face.IsMouseOver ? theme.HoverBorder : theme.ControlStroke);
         }
 
         private TextBlock Text(string text, double size, Color color, FontWeight? weight = null, bool tabular = false)
         {
             var block = new TextBlock
             {
-                Text = text, FontFamily = FontFor(size), FontSize = size, FontWeight = weight ?? FontWeights.Normal,
-                Foreground = Brush(color), VerticalAlignment = VerticalAlignment.Center,
+                Text = text,
+                FontFamily = UiFont,
+                FontSize = Px(size),
+                FontWeight = weight ?? FontWeights.Normal,
+                Foreground = Brush(color),
+                VerticalAlignment = VerticalAlignment.Center,
                 TextTrimming = TextTrimming.CharacterEllipsis,
             };
             if (tabular)
@@ -1617,51 +1992,47 @@ namespace FleetPanel
 
         private static Run Run(string text, double size, Color color, FontWeight? weight = null) => new Run(text)
         {
-            FontFamily = FontFor(size), FontSize = size, Foreground = Brush(color), FontWeight = weight ?? FontWeights.Normal,
+            FontFamily = UiFont, FontSize = Px(size), Foreground = Brush(color), FontWeight = weight ?? FontWeights.Normal,
         };
 
-        /// <summary>Segoe UI Variable's optical sizes, as Windows picks them: Display for
-        /// large figures, Small below 12 px, Text for everything between.</summary>
-        private static FontFamily FontFor(double size) => size >= 20 ? DisplayFont : size < 12 ? SmallFont : TextFont;
+        /// <summary>Text sizes land on whole pixels, where the font's hinting applies.</summary>
+        internal static double Px(double size) => Math.Round(size, MidpointRounding.AwayFromZero);
 
-        /// <summary>
-        /// A provider's mark as a glyph in the text colour. The bundled marks are dark
-        /// logos on white tiles or coloured shapes; drawn as masks they sit on the glass
-        /// like text, in either theme, instead of as white stickers.
-        /// </summary>
         private FrameworkElement Icon(string path, string mark, double size)
         {
-            var mask = LoadMask(path);
+            size = Math.Round(size);
+            var mask = LoadMask(path, (int)size);
             if (mask != null)
             {
-                var brush = new ImageBrush(mask) { Stretch = Stretch.Uniform };
+                var brush = new ImageBrush(mask) { Stretch = Stretch.Fill };
                 brush.Freeze();
-                var glyph = new Rectangle { Width = size, Height = size, Fill = Brush(theme.Text), OpacityMask = brush, VerticalAlignment = VerticalAlignment.Center };
-                RenderOptions.SetBitmapScalingMode(glyph, BitmapScalingMode.HighQuality);
+                var glyph = new Rectangle { Width = size, Height = size, Fill = Brush(theme.Text), OpacityMask = brush, VerticalAlignment = VerticalAlignment.Center, SnapsToDevicePixels = true };
+                RenderOptions.SetBitmapScalingMode(glyph, BitmapScalingMode.NearestNeighbor);
                 return glyph;
             }
             var tile = new Grid { Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center };
             tile.Children.Add(new Border
             {
-                CornerRadius = new CornerRadius(4), BorderThickness = new Thickness(1.2),
-                BorderBrush = Brush(Theme.WithAlpha(theme.Text, 0.75)),
+                CornerRadius = new CornerRadius(3), BorderThickness = new Thickness(1.1),
+                BorderBrush = Brush(Theme.WithAlpha(theme.Text, 0.72)),
+                Background = theme.SubWellFill,
             });
             tile.Children.Add(new TextBlock
             {
-                Text = mark, FontFamily = SmallFont, FontSize = size * 0.42, FontWeight = FontWeights.Bold,
+                Text = mark, FontFamily = UiFont, FontSize = Px(Math.Max(7, size * 0.43)), FontWeight = FontWeights.Bold,
                 Foreground = Brush(theme.Text), HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
             });
             return tile;
         }
 
-        private ImageSource LoadMask(string path)
+        private ImageSource LoadMask(string path, int px)
         {
             if (string.IsNullOrEmpty(path) || !File.Exists(path))
             {
                 return null;
             }
-            if (masks.TryGetValue(path, out var cached))
+            if (masks.TryGetValue(path + "|" + px, out var cached))
             {
                 return cached;
             }
@@ -1678,8 +2049,6 @@ namespace FleetPanel
                 int w = source.PixelWidth, h = source.PixelHeight;
                 var pixels = new byte[w * h * 4];
                 source.CopyPixels(pixels, w * 4, 0);
-                // A logo on an opaque light tile: the dark ink is the mark. A shape on
-                // transparency: the shape is.
                 int opaque = 0;
                 double light = 0;
                 for (var i = 0; i < w * h; i++)
@@ -1716,8 +2085,6 @@ namespace FleetPanel
                 }
                 if (maxX >= minX && maxY >= minY)
                 {
-                    // Trim to the mark and centre it in a square, so every logo fills its
-                    // slot the same way whatever padding its file carried.
                     var side = Math.Max(maxX - minX + 1, maxY - minY + 1);
                     var square = side + 2;
                     var output = new byte[square * square * 4];
@@ -1732,20 +2099,17 @@ namespace FleetPanel
                             output[o + 3] = alpha[y * w + x];
                         }
                     }
-                    var bitmap = BitmapSource.Create(square, square, 96, 96, PixelFormats.Bgra32, null, output, square * 4);
-                    bitmap.Freeze();
-                    result = bitmap;
+                    result = Downsample(output, square, square, px);
                 }
             }
             catch (Exception)
             {
                 result = null;
             }
-            masks[path] = result;
+            masks[path + "|" + px] = result;
             return result;
         }
 
-        /// <summary>A click is a press and a release on the same element.</summary>
         private static void OnClick(UIElement element, Action action)
         {
             var pressed = false;
@@ -1780,7 +2144,7 @@ namespace FleetPanel
                 if (brushes.TryGetValue(color, out var existing)) return existing;
                 var brush = new SolidColorBrush(color);
                 brush.Freeze();
-                if (brushes.Count < 128) brushes[color] = brush;
+                if (brushes.Count < 160) brushes[color] = brush;
                 return brush;
             }
         }

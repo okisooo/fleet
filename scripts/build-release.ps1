@@ -57,12 +57,26 @@ try {
     $env:DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE = 'true'
     $env:DOTNET_NOLOGO = 'true'
     $panelOut = Join-Path $ScratchRoot 'panel'
-    & dotnet build $panelProject -c Release -nologo -v q "-p:Version=$panelVersion" -o $panelOut
+    $popupTarget = Join-Path $ScratchRoot 'aether-popup-target'
+    if (-not $env:CARGO_HOME) { $env:CARGO_HOME = Join-Path $ScratchRoot 'cargo-home' }
+    $env:CARGO_TARGET_DIR = $popupTarget
+    $popupManifest = Join-Path $root 'native/AetherPopup/Cargo.toml'
+    & cargo build --manifest-path $popupManifest --locked --release --target x86_64-pc-windows-msvc --jobs 4
+    if ($LASTEXITCODE -ne 0) { throw 'Aether Popup build failed.' }
+    & dotnet build $panelProject -c Release -nologo -v q -m:4 --disable-build-servers "-p:Version=$panelVersion" `
+        "-p:BaseIntermediateOutputPath=$ScratchRoot/panel-obj/" "-p:BaseOutputPath=$ScratchRoot/panel-bin/" -o $panelOut
     if ($LASTEXITCODE -ne 0) { throw 'Native panel build failed.' }
+    Copy-Item (Join-Path $popupTarget 'x86_64-pc-windows-msvc/release/aether_popup.dll') $out
     Copy-Item (Join-Path $panelOut 'FleetPanel.exe'), (Join-Path $panelOut 'FleetPanel.exe.config') $out
     Copy-Item (Join-Path $root "LICENSE") $out
     Copy-Item (Join-Path $root "README.md") $out
     Copy-Item $thirdPartyNotices $out
+    $popupNotices = Join-Path $out 'native/AetherPopup'
+    New-Item -ItemType Directory -Force $popupNotices | Out-Null
+    Copy-Item (Join-Path $root 'native/AetherPopup/LICENSE*') $popupNotices
+    $fontNotices = Join-Path $out 'native/FleetPanel/Assets'
+    New-Item -ItemType Directory -Force $fontNotices | Out-Null
+    Copy-Item (Join-Path $root 'native/FleetPanel/Assets/*-OFL.txt') $fontNotices
     Copy-Item (Join-Path $root "docs") $out -Recurse -Force
     Copy-Item (Join-Path $root "providers.example.json") $out
     Copy-Item (Join-Path $root "CHANGELOG.md") $out

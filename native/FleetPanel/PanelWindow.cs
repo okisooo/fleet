@@ -1,3 +1,4 @@
+using Aether.Popup;
 using System;
 using System.Diagnostics;
 using System.IO;
@@ -53,6 +54,9 @@ namespace FleetPanel
         // Click-away watching only runs while the flyout is open.
         private readonly DispatcherTimer clickTimer = new DispatcherTimer(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(16) };
         private PanelView view;
+        private NativeUsage nativeUsage;
+        private int? nativeTrayDismissedAt;
+        private bool AnyOpen => open || nativeUsage?.Visible == true;
         private bool light;
         private IntPtr hwnd;
         private bool liveCapture;
@@ -77,7 +81,10 @@ namespace FleetPanel
         private Rect cardRect;
         private Native.RECT region;
 
-        public PanelWindow(string cache)
+        // The WPF diagnostics instantiate the original host directly.
+        public PanelWindow(string cache) : this(cache, useWpfPopup: true) { }
+
+        public PanelWindow(string cache, bool useWpfPopup)
         {
             this.cache = cache;
             // Not layered: a layered WPF window is read back through the CPU every
@@ -100,6 +107,18 @@ namespace FleetPanel
             Left = Away;
             Top = Away;
             light = Theme.SystemIsLight();
+            if (!useWpfPopup)
+            {
+                try
+                {
+                    nativeUsage = new NativeUsage(light,
+                        Environment.GetEnvironmentVariable("FLEET_PANEL_OFFSCREEN") != "1");
+                    nativeUsage.Action += NativeAction;
+                    nativeUsage.Lifecycle += NativeLifecycle;
+                    nativeUsage.Failed += NativeFailed;
+                }
+                catch (Exception ex) { Note("native usage initialization: " + ex.GetType().Name); }
+            }
             BuildView();
 
             SourceInitialized += (s, e) => OnSourceInitialized();
@@ -182,6 +201,7 @@ namespace FleetPanel
         protected override void OnClosed(EventArgs e)
         {
             closed = true;
+            nativeUsage?.Dispose();
             signals?.Dispose();
             signalTimer.Stop();
             signalDebounce.Stop();
@@ -198,6 +218,15 @@ namespace FleetPanel
         {
             view = new PanelView(Theme.Create(light));
             view.RefreshClicked += RequestRefresh;
+            view.BackToUsage = () =>
+            {
+                if (nativeUsage == null) view.ShowUsage();
+                else
+                {
+                    Finish();
+                    OpenNative();
+                }
+            };
             view.ActionClicked += action =>
             {
                 if (action == "claude-sign-in") SignIn();
@@ -296,14 +325,19 @@ namespace FleetPanel
                 openTiming = (delay < 10000 ? "msg_ms=" + delay + " " : "")
                     + (input != null && input < 10000 ? "input_ms=" + input + " " : "")
                     + (warmed < 60 ? "warmed_ms=" + Math.Round(warmed * 1000) + " " : "");
-                Toggle();
+                ToggleUsage();
                 return (IntPtr)1;
             }
             if (message == WM_FLEET_WARM)
             {
                 handled = true;
                 anchor = Native.TrayIconRect(wParam) ?? anchor;
-                Warm();
+                if (nativeUsage == null) Warm();
+                else if (!nativeUsage.Visible)
+                {
+                    try { nativeUsage.Anchor(anchor); }
+                    catch (Exception ex) { NativeFailed(ex.HResult, false); }
+                }
                 return (IntPtr)1;
             }
             if (message == WM_FLEET_DATA)
@@ -316,12 +350,7 @@ namespace FleetPanel
             {
                 handled = true;
                 anchor = Native.TrayIconRect(wParam) ?? anchor;
-                view.ShowSettings();
-                UpdateLayout();
-                if (!open || closing)
-                {
-                    Toggle();
-                }
+                NativeAction("settings");
                 return (IntPtr)1;
             }
             if (message == WM_FLEET_DASHBOARD)
@@ -364,26 +393,26 @@ namespace FleetPanel
                 signalSeen = seen;
                 anchor = ReadAnchor();
                 openTiming = "file ";
-                Toggle();
+                ToggleUsage();
             }
             var now = DateTime.UtcNow;
             if ((now - lastHeartbeat).TotalSeconds >= 10)
             {
                 WriteHeartbeat();
             }
-            if (open && !closing && (now - lastVisibleTouch).TotalSeconds >= 2)
+            if (AnyOpen && !closing && (now - lastVisibleTouch).TotalSeconds >= 2)
             {
                 Touch("panel.visible");
                 lastVisibleTouch = now;
             }
             // The tray announces new data with a message; this is the fallback.
-            if (pendingModel || (open && (now - modelCheck).TotalMilliseconds >= 1000) || (now - modelCheck).TotalSeconds >= 10)
+            if (pendingModel || (AnyOpen && (now - modelCheck).TotalMilliseconds >= 1000) || (now - modelCheck).TotalSeconds >= 10)
             {
                 modelCheck = now;
                 LoadModel();
             }
             // A theme switch is rebuilt while closed, never during a click.
-            if (!open && (now - themeCheck).TotalSeconds >= 3)
+            if (!AnyOpen && (now - themeCheck).TotalSeconds >= 3)
             {
                 themeCheck = now;
                 if (Theme.SystemIsLight() != light)
@@ -430,6 +459,8 @@ namespace FleetPanel
             {
                 var data = PanelData.Load(PathOf("panel.json"));
                 modelSeen = stamp;
+                try { nativeUsage?.Update(data, light); }
+                catch (Exception ex) { NativeFailed(ex.HResult, nativeUsage?.Visible == true); }
                 view.Show(data, animate: open);
                 // Lay out now, while nobody is waiting, so an open never has to.
                 UpdateLayout();
@@ -454,7 +485,7 @@ namespace FleetPanel
         private string HeartbeatJson() =>
             "{\"pid\": " + ProcessId + ", \"hwnd\": " + hwnd.ToInt64() + ", \"ts\": "
             + Clock.Now().ToString("F3", System.Globalization.CultureInfo.InvariantCulture)
-            + ", \"visible\": " + (open ? "true" : "false") + ", \"native\": true}";
+            + ", \"visible\": " + (AnyOpen ? "true" : "false") + ", \"native\": true}";
 
         /// <summary>
         /// The tray restarts a panel whose heartbeat is 35 s old, so a beat must not
@@ -523,11 +554,94 @@ namespace FleetPanel
 
         private void RequestRefresh() => Touch("refresh.request");
 
-        private void OpenDashboard()
+        private void OpenDashboard() => NativeAction("dashboard");
+
+        private void NativeAction(string action)
         {
-            view.ShowDashboard();
+            switch (action)
+            {
+                case "refresh": RequestRefresh(); return;
+                case "claude-sign-in": SignIn(); return;
+                case "grok-renew": RenewGrok(); return;
+            }
+            if (nativeUsage?.Visible == true)
+            {
+                try { nativeUsage.Hide(); }
+                catch (Exception ex) { NativeFailed(ex.HResult, false); }
+            }
+            if (action == "dashboard") view.ShowDashboard();
+            else if (action == "settings" || action == "api-settings") view.ShowSettings();
+            else if (action == "resets") view.ShowResetsOpen();
+            else if (action.StartsWith("provider:", StringComparison.Ordinal))
+            {
+                view.ShowUsage();
+                view.Select(action.Substring("provider:".Length));
+            }
+            else return;
             UpdateLayout();
             if (!open || closing) Toggle();
+        }
+
+        private void ToggleUsage()
+        {
+            if (nativeUsage == null || open)
+            {
+                Toggle();
+                return;
+            }
+            if (nativeUsage.Visible)
+            {
+                try { nativeUsage.Hide(); }
+                catch (Exception ex) { NativeFailed(ex.HResult, false); }
+            }
+            else
+            {
+                var dismissed = nativeTrayDismissedAt;
+                nativeTrayDismissedAt = null;
+                // Win32 sees the tray's button-down before Python posts its button-up.
+                // That one toggle completes the dismissal already in progress.
+                if (!dismissed.HasValue || unchecked((uint)(Environment.TickCount - dismissed.Value)) > 500)
+                    OpenNative();
+            }
+        }
+
+        private void OpenNative()
+        {
+            if (pendingModel) LoadModel();
+            if (nativeUsage == null)
+            {
+                Open();
+                return;
+            }
+            try { nativeUsage.Show(anchor); }
+            catch (Exception ex) { NativeFailed(ex.HResult, true); }
+        }
+
+        private void NativeLifecycle(PopupAction message)
+        {
+            if (message.Kind == PopupActionKind.Landed && nativeUsage?.Visible == true)
+            {
+                Touch("panel.visible");
+                Touch("refresh.soon");
+                lastVisibleTouch = DateTime.UtcNow;
+                WriteHeartbeat();
+            }
+            else if (message.Kind == PopupActionKind.Closed && !open)
+            {
+                if (message.Value != 0) nativeTrayDismissedAt = Environment.TickCount;
+                try { File.Delete(PathOf("panel.visible")); } catch (IOException) { }
+                WriteHeartbeat();
+            }
+        }
+
+        private void NativeFailed(int code) => NativeFailed(code, nativeUsage?.Visible == true);
+
+        private void NativeFailed(int code, bool reopen)
+        {
+            Note("native usage failed: " + code.ToString("X8"));
+            nativeUsage?.Dispose();
+            nativeUsage = null;
+            if (reopen && !open && !closed) Open();
         }
 
         private void OpenBilling(string url, string provider)
@@ -722,23 +836,25 @@ namespace FleetPanel
             var placed = clock.Elapsed.TotalMilliseconds;
             Native.SetWindowPos(hwnd, IntPtr.Zero, placedLeft, placedTop, 0, 0, Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
             var moved = clock.Elapsed.TotalMilliseconds;
-            view.PlayIntro();
-            var shown = clock.Elapsed.TotalMilliseconds;
-            if (!offscreen)
+            // The card slides out first and takes the keyboard once it has landed.
+            // Taking the foreground from the shell can block the UI thread for a tenth
+            // of a second or more; done mid-slide, that froze the motion.
+            view.PlayIntro(() =>
             {
-                // The card goes out first and takes the keyboard right after its first
-                // frame (Input runs below Render). Taking the foreground from the shell
-                // can cost a cold system a tenth of a second, which used to come before
-                // anything was drawn.
-                Dispatcher.BeginInvoke(new Action(() =>
+                if (!open || closing) return;
+                if (!offscreen)
                 {
-                    if (!open || closing) return;
                     Activate();
                     Native.SetForegroundWindow(hwnd);
                     openTiming += string.Format(System.Globalization.CultureInfo.InvariantCulture,
                         "activate_ms={0:F1} ", clock.Elapsed.TotalMilliseconds);
-                }), DispatcherPriority.Input);
-            }
+                }
+                // Live glass and the clocks start once the card has landed, so no
+                // capture thread or text update competes with the slide.
+                StartLiveGlass();
+                clockTimer.Start();
+            });
+            var shown = clock.Elapsed.TotalMilliseconds;
             EventHandler firstFrame = null;
             firstFrame = (s, e) =>
             {
@@ -768,8 +884,6 @@ namespace FleetPanel
                     Touch("refresh.soon");
                     if (!WriteAtomic("panel-heartbeat.json", beat)) WriteDirect("panel-heartbeat.json", beat);
                 });
-                StartLiveGlass();
-                clockTimer.Start();
             }), DispatcherPriority.Background);
         }
 

@@ -47,6 +47,8 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
+      - name: Build Aether Popup
+        run: cargo build --manifest-path native/AetherPopup/Cargo.toml --locked --release --target x86_64-pc-windows-msvc --jobs 4
       - name: Build native flyout
         env:
           DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE: "true"
