@@ -422,6 +422,22 @@ class AntigravitySummaryTests(unittest.TestCase):
         self.assertEqual([(m["group"], m["window"], m["pct"], m["resets"]) for m in metrics],
                          [("Gemini", "weekly", 100.0, "2026-12-08T09:00:00Z")])
 
+    def test_gemini_comes_from_the_per_model_report_when_the_summary_drops_it(self):
+        summary_only = [m for m in fleet._agy_parse_summary(self.SUMMARY) if m["group"] != "Gemini"]
+        models = {"buckets": [
+            {"modelId": "claude-opus-5-5-high", "remainingFraction": 1, "resetTime": "2026-12-05T00:04:27Z"},
+            {"modelId": "gemini-3-flash", "remainingFraction": 0.339, "resetTime": "2026-12-04T22:47:25Z"},
+            {"modelId": "gemini-2.5-flash", "remainingFraction": 0.5, "resetTime": "2026-12-04T23:00:00Z"},
+            {"modelId": "tab_flash_lite_preview", "remainingFraction": 1}]}
+        metrics = fleet._agy_model_quota(models, summary_only)
+        gemini = metrics[0]
+        self.assertEqual((gemini["group"], gemini["label"], round(gemini["pct"], 1), gemini["resets"]),
+                         ("Gemini", "Quota", 66.1, "2026-12-04T22:47:25Z"))
+        self.assertEqual(metrics[1:], summary_only)
+        # A summary that still has Gemini is left alone.
+        full = fleet._agy_parse_summary(self.SUMMARY)
+        self.assertIs(fleet._agy_model_quota(models, full), full)
+
     def test_the_flyout_groups_rows_the_way_antigravity_does(self):
         metrics = fleet._agy_parse_summary(self.SUMMARY)
         model = panel_model.build([{"agent": "Antigrav", "err": "", "metrics": metrics}], 1000.0, now=1000.0)
@@ -938,6 +954,7 @@ class AntigravityRefreshTests(unittest.TestCase):
                 "bucketId": "gemini-weekly", "remainingFraction": 0.25,
                 "resetTime": "2026-08-02T00:00:00Z",
             }]}]}),
+            (200, {"buckets": []}),  # the per-model report, asked when no Gemini group is listed
         ])
         with mock.patch.object(fleet, "_agy_ls_endpoint", return_value=None), mock.patch.object(
             fleet, "_agy_token", return_value="old-access"

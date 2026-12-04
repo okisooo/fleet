@@ -741,6 +741,67 @@ namespace FleetPanel
             return grid;
         }
 
+        /// <summary>
+        /// Monthly API spend laid out like the credits row: name and kind with the reset
+        /// time on top, the figures and a live countdown below. Organization spend is
+        /// reported per calendar month in UTC, so it resets on the 1st at 00:00 UTC.
+        /// </summary>
+        private FrameworkElement SpendSummary(Provider p)
+        {
+            var rows = p.AllGroups.Concat(p.Groups).SelectMany(g => g.Rows).ToList();
+            var month = rows.FirstOrDefault(r => r.Label == "This month");
+            var today = rows.FirstOrDefault(r => r.Label.StartsWith("Today"));
+            var now = DateTime.UtcNow;
+            var next = new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc).AddMonths(1);
+            double? resetAt = (next - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalSeconds;
+
+            var grid = new Grid { Background = Brushes.Transparent };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Indent) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(TimeColumn) });
+            grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(20) });
+            grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(21) });
+
+            grid.Children.Add(InlayIcon(p.Icon, p.Mark, 15, p.Id));
+            var name = new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+            name.Inlines.Add(Run(p.Name, 12.5, theme.Text, FontWeights.Bold));
+            name.Inlines.Add(Run("  Spend", 11, theme.TextSecondary));
+            Grid.SetColumn(name, 1);
+            grid.Children.Add(name);
+
+            var when = Text(Clock.When(resetAt), 11.5, theme.Text, tabular: true);
+            when.HorizontalAlignment = HorizontalAlignment.Right;
+            Grid.SetColumn(when, 2);
+            grid.Children.Add(when);
+
+            var line = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            if (month != null)
+            {
+                line.Children.Add(CalmBadge(month.Value, minWidth: 48));
+                var detail = Text(" this month" + (today != null ? " · " + today.Value + " today (UTC)" : ""), 11, theme.TextSecondary);
+                detail.Margin = new Thickness(6, 0, 0, 0);
+                line.Children.Add(detail);
+            }
+            if (p.FreshStale) line.Opacity = 0.55;
+            Grid.SetRow(line, 1);
+            Grid.SetColumn(line, 1);
+            grid.Children.Add(line);
+
+            var left = Text("", 11, theme.TextSecondary, FontWeights.Bold, tabular: true);
+            left.HorizontalAlignment = HorizontalAlignment.Right;
+            Grid.SetRow(left, 1);
+            Grid.SetColumn(left, 2);
+            grid.Children.Add(left);
+            tickers.Add(() => left.Text = Clock.Left(resetAt));
+
+            grid.ToolTip = "Organization spend for the calendar month in UTC. " + Clock.Full("Resets", resetAt)
+                + ". Reports can lag by 5 minutes or more.";
+            ToolTipService.SetInitialShowDelay(grid, 400);
+            AutomationName(grid, p.Name + " spend, " + (month != null ? month.Value + " this month" : "no report yet")
+                + ", resets " + Clock.When(resetAt));
+            return grid;
+        }
+
         /// <summary>A balance or spend account on one compact line with a recessed readout.</summary>
         private FrameworkElement MoneySummary(Provider p)
         {
@@ -748,6 +809,10 @@ namespace FleetPanel
             if (credits != null)
             {
                 return CreditsSummary(p, credits);
+            }
+            if (p.AccountMode == "spend")
+            {
+                return SpendSummary(p);
             }
             var grid = new Grid { MinHeight = 23, Background = Brushes.Transparent };
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Indent) });

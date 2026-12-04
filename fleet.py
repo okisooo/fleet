@@ -1419,6 +1419,32 @@ def _agy_parse_summary(j):
     return mets
 
 
+def _agy_model_quota(j, mets):
+    """Add the Gemini quota from the per-model report when the summary lacks it.
+
+    Since late November the group summary lists only "Claude and GPT models";
+    the per-model report (retrieveUserQuota, as Gemini's own CLI asks) still
+    carries every Gemini model, all sharing one quota. Fleet folds them into a
+    single "Gemini" row: the tightest remaining share and its reset time.
+    """
+    if any(m.get("group") == "Gemini" for m in mets):
+        return mets
+    buckets = ((j.get("response") or j).get("buckets")) if isinstance(j, dict) else None
+    tightest = None
+    for b in buckets or []:
+        if not str(b.get("modelId") or "").startswith("gemini") or b.get("remainingFraction") is None and not b.get("resetTime"):
+            continue
+        rf = float(b.get("remainingFraction") or 0)  # protobuf JSON drops a zero
+        if tightest is None or rf < tightest[0]:
+            tightest = (rf, b.get("resetTime"))
+    if tightest is None:
+        return mets
+    metric = M("Quota", (1 - tightest[0]) * 100, tightest[1])
+    metric["group"] = "Gemini"
+    metric["window"] = ""
+    return [metric] + mets
+
+
 def _agy_ls_endpoint():
     """Find running Antigravity language_server: its csrf token + listening TCP ports.
     Port isn't a flag (--https_server_port 0 = auto); read the actual LISTEN sockets by PID."""
@@ -1668,6 +1694,10 @@ def api_antigravity():
                 if load_status == 200 else (load_status, {})
             )
             mets = _agy_parse_summary(summary) if quota_status == 200 else []
+            if mets and project and not any(m.get("group") == "Gemini" for m in mets):
+                model_status, models = _agy_cloud_call(tok, "retrieveUserQuota", {"project": project})
+                if model_status == 200:
+                    mets = _agy_model_quota(models, mets)
             if mets:
                 out["metrics"] = mets
                 tier = (loaded.get("paidTier") or {}).get("name") if isinstance(loaded, dict) else None
