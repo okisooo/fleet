@@ -1393,9 +1393,10 @@ def _agy_parse_summary(j):
 
     Groups come and go (a "Gemini 4 Argon" weekly bucket appeared in October), so
     they are read from the response rather than a fixed list. A bucket's
-    remaining share is a protobuf oneof (fraction or amount): one without a
-    fraction is not reported in a form Fleet can show, and is skipped, as is a
-    disabled one.
+    remaining share is a protobuf oneof (fraction or amount). Protobuf's JSON
+    leaves out a zero, so a used-up bucket arrives with neither, only its reset
+    time: that is 0% left, not a missing bucket. One reported as an amount has
+    no total to make a share from and is skipped, as is a disabled one.
     """
     groups = ((j.get("response") or j).get("groups")) if isinstance(j, dict) else None
     mets = []
@@ -1403,8 +1404,13 @@ def _agy_parse_summary(j):
         title = _agy_group_title(g)
         for b in g.get("buckets", []):
             rf = b.get("remainingFraction")
-            if rf is None or b.get("disabled"):
+            if b.get("disabled"):
                 continue
+            if rf is None:
+                if "remainingAmount" in b or not b.get("resetTime"):
+                    continue
+                rf = 0  # used up: the zero fraction was left out
+
             bucket = b.get("bucketId", "pool")
             metric = M(_AGY_BUCKETS.get(bucket, bucket), (1 - float(rf)) * 100, b.get("resetTime"))
             metric["group"] = title

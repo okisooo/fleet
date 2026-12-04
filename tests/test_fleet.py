@@ -408,9 +408,19 @@ class AntigravitySummaryTests(unittest.TestCase):
 
         self.assertEqual([(m["group"], m["window"], round(m["pct"])) for m in metrics],
                          [("Gemini", "weekly", 1), ("Gemini", "5h", 20), ("Claude & GPT", "weekly", 0),
-                          ("Gemini 4 Argon", "weekly", 25)])
+                          ("Claude & GPT", "5h", 100), ("Gemini 4 Argon", "weekly", 25)])
         # Labels stay what older readings used, so cached data and T3 keep working.
         self.assertEqual([m["label"] for m in metrics][:3], ["Weekly", "Session", "Claude Wk"])
+
+    def test_a_used_up_bucket_shows_as_empty_with_its_reset(self):
+        """Protobuf JSON drops a zero fraction: a used-up Gemini quota must not vanish."""
+        summary = {"response": {"groups": [{"displayName": "Gemini Models", "buckets": [
+            {"bucketId": "gemini-weekly", "window": "weekly", "resetTime": "2026-12-08T09:00:00Z"},
+            {"bucketId": "gemini-5h", "window": "5h", "remainingAmount": "12", "resetTime": "2026-12-05T09:00:00Z"},
+            {"bucketId": "gemini-daily", "window": "daily"}]}]}}
+        metrics = fleet._agy_parse_summary(summary)
+        self.assertEqual([(m["group"], m["window"], m["pct"], m["resets"]) for m in metrics],
+                         [("Gemini", "weekly", 100.0, "2026-12-08T09:00:00Z")])
 
     def test_the_flyout_groups_rows_the_way_antigravity_does(self):
         metrics = fleet._agy_parse_summary(self.SUMMARY)
@@ -418,7 +428,7 @@ class AntigravitySummaryTests(unittest.TestCase):
 
         groups = model["providers"][0]["groups"]
         self.assertEqual([(g["title"], [row["label"] for row in g["rows"]]) for g in groups],
-                         [("Gemini", ["Weekly limit", "5-hour limit"]), ("Claude & GPT", ["Weekly limit"]),
+                         [("Gemini", ["Weekly limit", "5-hour limit"]), ("Claude & GPT", ["Weekly limit", "5-hour limit"]),
                           ("Gemini 4 Argon", ["Weekly limit"])])
         self.assertEqual([m["short"] for m in model["providers"][0]["meters"]], ["Gemini", "Claude & GPT", "Gemini 4 Argon"])
 
