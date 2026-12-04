@@ -49,6 +49,8 @@ class CodexTokenTests(unittest.TestCase):
         calls = []
 
         def usage(url, token, *args, **kwargs):
+            if "wham/usage" not in url:
+                return (404, {}, {})  # side requests (the billing cycle for API credits)
             calls.append(token)
             return (401, {}, {}) if token == "dead" else (200, {}, {"plan_type": "pro", "rate_limit": {
                 "primary_window": {"used_percent": 7, "limit_window_seconds": 604800, "reset_at": 1}}})

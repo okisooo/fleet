@@ -17,6 +17,7 @@ figures that need a sentence of explanation.
 """
 from __future__ import annotations
 
+import calendar
 import re
 import sys
 import time
@@ -712,6 +713,45 @@ def _inactive(agent):
             "tooltip": tooltip, "action": action}
 
 
+# Monthly API allowance that comes with each Claude plan, the plan's own price:
+# Max 20x ($200) includes $200 of API usage, and so on.
+CLAUDE_API_GRANTS = {"max 20x": 200, "max 5x": 100, "max": 100, "pro": 20}
+
+
+def _money_value(text):
+    try:
+        return float(str(text or "").replace("$", "").replace(",", "").strip())
+    except ValueError:
+        return None
+
+
+def _claude_api_credits(metrics, plan, now):
+    """Turn the Claude API organization's month of spend into a dollar meter.
+
+    Anthropic reports spend only, never a balance, so the allowance is the one
+    that comes with the Claude plan. Spend is reported per UTC calendar month,
+    so the meter resets on the 1st at 00:00 UTC.
+    """
+    grant = CLAUDE_API_GRANTS.get(str(plan or "").strip().casefold())
+    month = next((m for m in metrics if m.get("label") == "This month"), None)
+    spent = _money_value(month.get("extra")) if month else None
+    if not grant or spent is None:
+        return metrics
+    today = next((m for m in metrics if str(m.get("label", "")).startswith("Today")), None)
+    start = time.gmtime(now)
+    begin = calendar.timegm((start.tm_year, start.tm_mon, 1, 0, 0, 0))
+    year, mon = (start.tm_year + 1, 1) if start.tm_mon == 12 else (start.tm_year, start.tm_mon + 1)
+    end = calendar.timegm((year, mon, 1, 0, 0, 0))
+    used = min(max(spent, 0.0), grant)
+    credits = {"label": fleet.API_CREDITS, "pct": round(used / grant * 100, 1), "resets": end,
+               "extra": f"${grant - used:,.2f} of ${grant:,.0f} left", "window_seconds": end - begin,
+               "amount": round(used, 2), "amount_total": float(grant), "since": float(begin)}
+    spent_today = _money_value(today.get("extra")) if today else None
+    if spent_today is not None:
+        credits["today"] = spent_today
+    return [credits] + [m for m in metrics if m is not month and m is not today]
+
+
 def build(data, ts, now=None, settings=None, usage=None, rates=None, accounts=None):
     """Turn collector output into the panel model (plain JSON-serialisable dict).
 
@@ -725,8 +765,11 @@ def build(data, ts, now=None, settings=None, usage=None, rates=None, accounts=No
     cost_on = settings.get("cost") is not False
     hidden = {str(item).casefold() for item in settings.get("hidden") or []}
     providers, inactive, known = [], [], []
+    claude_plan = next((a.get("plan") for a in data or [] if a.get("agent") == "Claude"), None)
     for agent in data or []:
         raw = agent.get("agent") or "Unknown"
+        if agent.get("api_id") == "anthropic-admin":
+            agent = dict(agent, metrics=_claude_api_credits(agent.get("metrics") or [], claude_plan, now))
         name = NAMES.get(raw, raw)
         pid = str(agent.get("api_id") or raw).casefold()
         if agent.get("known", True) and (agent.get("metrics") or agent.get("err")):

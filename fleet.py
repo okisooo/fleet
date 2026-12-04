@@ -897,7 +897,7 @@ def _when(ts):
 #
 # Monthly grant in USD by the plan_type ChatGPT reports. Only plans matched to
 # OpenAI's table are listed: "prolite" is the Pro $100 tier, $100 a month.
-API_CREDIT_GRANTS = {"prolite": 100}
+API_CREDIT_GRANTS = {"prolite": 100, "pro": 200}
 API_CREDITS = "API credits"
 OPENAI_ADMIN = apikeys.api_credentials.OPENAI_ADMIN
 # The billing date moves once a month: read it every six hours, and again as
