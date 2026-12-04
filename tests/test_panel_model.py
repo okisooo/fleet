@@ -462,21 +462,19 @@ class GlanceTests(unittest.TestCase):
 
         self.assertEqual([(a["kind"], a["label"]) for a in glance["alerts"]], [("runout", "5-hour")])
 
-    def test_model_families_are_separate_pools(self):
+    def test_the_closed_antigravity_card_follows_gemini(self):
         metrics = [{"label": "Weekly", "pct": 100, "resets": 1000 + 86400, "group": "Gemini", "window": "weekly"},
                    {"label": "Weekly", "pct": 40, "resets": 1000 + 2 * 86400, "group": "Claude & GPT", "window": "weekly"}]
         glance = self.glance({}, name="Antigrav", metrics=metrics)
 
-        # Gemini is used up, Claude & GPT is not: the account still works.
-        self.assertFalse(glance["blocked"])
-        self.assertEqual((glance["row"]["short"], glance["row"]["pct"]), ("Claude & GPT weekly", 40))
-        self.assertEqual(glance["alerts"], [{"kind": "full", "label": "Gemini weekly", "at": 1000 + 86400}])
-
-        metrics[1]["pct"] = 100
-        glance = self.glance({}, name="Antigrav", metrics=metrics)
-        # Every family used up: back when the first one resets.
+        # Gemini is what Antigravity is used for: used up, the card says so and when it is back.
         self.assertTrue(glance["blocked"])
         self.assertEqual((glance["row"]["short"], glance["row"]["reset_at"]), ("Gemini weekly", 1000 + 86400))
+
+        metrics[0]["pct"] = 30
+        glance = self.glance({}, name="Antigrav", metrics=metrics)
+        self.assertFalse(glance["blocked"])
+        self.assertEqual((glance["row"]["short"], glance["row"]["pct"]), ("Gemini weekly", 30))
 
     def test_reset_tokens_and_api_credits_are_not_limits(self):
         glance = self.glance({"plan": "prolite"}, name="Codex", metrics=[

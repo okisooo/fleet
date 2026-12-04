@@ -741,6 +741,13 @@ def build(data, ts, now=None, settings=None, usage=None, rates=None, accounts=No
             if agent.get("compact") and name != "Antigravity":
                 scored = [metric for metric in shown if metric.get("pct") is not None]
                 shown = [max(scored, key=lambda m: m["pct"])] if scored else shown[:1]
+            if name == "Antigravity":
+                # Gemini is what Antigravity is used for: the closed card shows its
+                # quota alone, like any single account. Claude & GPT and other
+                # pools stay in the open section and the resets list.
+                gemini = [metric for metric in shown if metric.get("group") == "Gemini"]
+                if gemini and len(gemini) < len(shown):
+                    shown = gemini
             fresh = _freshness(agent, ts, now)
             if fresh and fresh.get("reason") == "Sign-in expired":
                 # Old numbers behind a dead login help nobody: offer the fix instead.

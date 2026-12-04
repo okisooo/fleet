@@ -777,7 +777,10 @@ namespace FleetPanel
             }
             var limitCount = p.Groups.SelectMany(g => g.Rows)
                 .Count(r => r.Label != CreditsLabel && !(r.Label == TokenLabel && r.Count > 0));
-            var limits = (IsMultiPool(p) || limitCount <= 1) && p.Glance != null ? null : Limits(p);
+            // Pools the closed card leaves out (Antigravity's Claude & GPT) are listed here.
+            var hidden = p.AllGroups.Count > p.Groups.Count;
+            var limits = hidden ? Limits(p, showGroups: true)
+                : (IsMultiPool(p) || limitCount <= 1) && p.Glance != null ? null : Limits(p);
             if (limits != null)
             {
                 inner.Children.Add(limits);
@@ -1045,7 +1048,8 @@ namespace FleetPanel
 
         private FrameworkElement Limits(Provider p, bool showGroups = false)
         {
-            var rows = p.Groups.SelectMany(g => g.Rows.Select(r => new { Group = g.Title, Row = r }))
+            var groups = showGroups && p.AllGroups.Count > p.Groups.Count ? p.AllGroups : p.Groups;
+            var rows = groups.SelectMany(g => g.Rows.Select(r => new { Group = g.Title, Row = r }))
                 .Where(x => x.Row.Label != CreditsLabel && !(x.Row.Label == TokenLabel && x.Row.Count > 0))
                 .ToList();
             if (rows.Count == 0)

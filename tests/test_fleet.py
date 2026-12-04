@@ -438,15 +438,22 @@ class AntigravitySummaryTests(unittest.TestCase):
         full = fleet._agy_parse_summary(self.SUMMARY)
         self.assertIs(fleet._agy_model_quota(models, full), full)
 
+    def test_the_closed_card_shows_gemini_alone_and_keeps_the_rest_in_the_details(self):
+        metrics = fleet._agy_parse_summary(self.SUMMARY)
+        model = panel_model.build([{"agent": "Antigrav", "err": "", "metrics": metrics}], 1000.0, now=1000.0)
+        provider = model["providers"][0]
+        self.assertEqual([g["title"] for g in provider["groups"]], ["Gemini"])
+        self.assertEqual([g["title"] for g in provider["all_groups"]], ["Gemini", "Claude & GPT", "Gemini 4 Argon"])
+
     def test_the_flyout_groups_rows_the_way_antigravity_does(self):
         metrics = fleet._agy_parse_summary(self.SUMMARY)
         model = panel_model.build([{"agent": "Antigrav", "err": "", "metrics": metrics}], 1000.0, now=1000.0)
 
-        groups = model["providers"][0]["groups"]
+        groups = model["providers"][0]["all_groups"]
         self.assertEqual([(g["title"], [row["label"] for row in g["rows"]]) for g in groups],
                          [("Gemini", ["Weekly limit", "5-hour limit"]), ("Claude & GPT", ["Weekly limit", "5-hour limit"]),
                           ("Gemini 4 Argon", ["Weekly limit"])])
-        self.assertEqual([m["short"] for m in model["providers"][0]["meters"]], ["Gemini", "Claude & GPT", "Gemini 4 Argon"])
+        self.assertEqual([m["short"] for m in model["providers"][0]["meters"]], ["Gemini"])
 
     def test_the_cloud_is_asked_as_the_installed_antigravity_version(self):
         fleet._agy_user_agent.cache_clear()
