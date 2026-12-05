@@ -134,14 +134,7 @@ namespace FleetPanel
             var frame = new CroppedBitmap(behind, new Int32Rect(0, 0,
                 Math.Min(behind.PixelWidth, (int)(PanelView.Width * scale)),
                 Math.Min(behind.PixelHeight, (int)(height * scale))));
-            var pixels = new byte[frame.PixelWidth * frame.PixelHeight * 4];
-            var bgra = new FormatConvertedBitmap(frame, PixelFormats.Bgra32, null, 0);
-            bgra.CopyPixels(pixels, frame.PixelWidth * 4, 0);
-            var handle = System.Runtime.InteropServices.GCHandle.Alloc(pixels, System.Runtime.InteropServices.GCHandleType.Pinned);
-            double luminance;
-            try { luminance = ScreenCapture.Measure(handle.AddrOfPinnedObject(), frame.PixelWidth, frame.PixelHeight); }
-            finally { handle.Free(); }
-            view.SetBackdrop(frame, luminance);
+            view.SetBackdrop(frame);
             root.UpdateLayout();
 
             var canvas = new DrawingVisual();

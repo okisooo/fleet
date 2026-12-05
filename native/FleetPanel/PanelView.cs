@@ -47,12 +47,10 @@ namespace FleetPanel
         private const double Indent = 27;
         private const double KeyColumn = 90;
 
-        private static readonly Uri PackRoot = new Uri("pack://application:,,,/FleetPanel;component/");
         private static readonly FontFamily UiFont = new FontFamily("Tahoma, Segoe UI");
         private static readonly FontFamily IconFont = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets");
 
         private static readonly IEasingFunction Decelerate = Frozen(new Bezier(0.1, 0.9, 0.2, 1.0));
-        private static readonly IEasingFunction Accelerate = Frozen(new Bezier(0.7, 0.0, 1.0, 0.5));
         private static readonly IEasingFunction Standard = Frozen(new Bezier(0.55, 0.0, 0.1, 1.0));
 
         private readonly Theme theme;
@@ -216,7 +214,7 @@ namespace FleetPanel
             return ease;
         }
 
-        public void SetBackdrop(ImageSource source, double luminance) => backdrop.Source = source;
+        public void SetBackdrop(ImageSource source) => backdrop.Source = source;
 
         public void Tick()
         {

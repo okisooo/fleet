@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Web.Script.Serialization;
 
 namespace FleetPanel
@@ -29,7 +30,7 @@ namespace FleetPanel
         public bool Alerts = true, Cost = true;
         public Summary Summary;
         public List<Provider> History = new List<Provider>();
-        public double? LogFiles, PendingFiles, SkippedArchives, LogUpdated, LogSince;
+        public double? LogFiles, PendingFiles, SkippedArchives;
 
         public static PanelData Load(string path)
         {
@@ -58,7 +59,7 @@ namespace FleetPanel
                 data.Summary = new Summary
                 {
                     Today = Num(summary, "today"), Week = Num(summary, "week"), Month = Num(summary, "month"),
-                    TokensToday = Num(summary, "tokens_today"), State = Str(summary, "state"),
+                    State = Str(summary, "state"),
                     Estimated = summary.TryGetValue("estimated", out var es) && es is bool est && est,
                 };
             }
@@ -68,7 +69,8 @@ namespace FleetPanel
                 {
                     Id = Str(item, "id"), Name = Str(item, "name"), Icon = Str(item, "icon"), Mark = Str(item, "mark"),
                     Plan = Str(item, "plan"), Detail = Str(item, "detail"), Kind = Str(item, "kind"),
-                    Headline = Num(item, "headline"), Note = Str(item, "note"),
+                    Note = Str(item, "note"),
+                    Groups = ParseGroups(item, "groups"), AllGroups = ParseGroups(item, "all_groups"),
                 };
                 if (item.TryGetValue("account", out var ac) && ac is Dictionary<string, object> account)
                     p.AccountMode = Str(account, "mode");
@@ -83,23 +85,6 @@ namespace FleetPanel
                 {
                     p.Balance = new Balance { Value = Str(balance, "value"), Label = Str(balance, "label") };
                 }
-                foreach (var r in List(item, "rings"))
-                {
-                    p.Rings.Add(new Ring
-                    {
-                        Label = Str(r, "label"), Pct = Num(r, "pct") ?? 0, ResetAt = Num(r, "reset_at"),
-                        Window = Num(r, "window"), Elapsed = Num(r, "elapsed"), State = Str(r, "state"),
-                    });
-                }
-                foreach (var g in List(item, "groups"))
-                {
-                    var group = new Group { Title = Str(g, "title") };
-                    foreach (var r in List(g, "rows"))
-                    {
-                        group.Rows.Add(ParseRow(r));
-                    }
-                    p.Groups.Add(group);
-                }
                 if (item.TryGetValue("glance", out var gl) && gl is Dictionary<string, object> glance
                     && glance.TryGetValue("row", out var gr) && gr is Dictionary<string, object> glanceRow)
                 {
@@ -112,12 +97,6 @@ namespace FleetPanel
                     {
                         p.Glance.Alerts.Add(new GlanceAlert { Kind = Str(a, "kind"), Label = Str(a, "label"), At = Num(a, "at") });
                     }
-                }
-                foreach (var g in List(item, "all_groups"))
-                {
-                    var group = new Group { Title = Str(g, "title") };
-                    foreach (var r in List(g, "rows")) group.Rows.Add(ParseRow(r));
-                    p.AllGroups.Add(group);
                 }
                 if (item.TryGetValue("spend", out var sp) && sp is Dictionary<string, object> spend)
                 {
@@ -183,19 +162,24 @@ namespace FleetPanel
             if (root.TryGetValue("coverage", out var cv) && cv is Dictionary<string, object> coverage)
             {
                 data.LogFiles = Num(coverage, "files"); data.PendingFiles = Num(coverage, "pending_files");
-                data.SkippedArchives = Num(coverage, "skipped_zst"); data.LogUpdated = Num(coverage, "updated");
-                data.LogSince = Num(coverage, "since");
+                data.SkippedArchives = Num(coverage, "skipped_zst");
             }
             root.Remove("ts");
             data.ContentKey = serializer.Serialize(root);
             return data;
         }
 
+        private static List<Group> ParseGroups(Dictionary<string, object> provider, string key) =>
+            List(provider, key).Select(group => new Group
+            {
+                Title = Str(group, "title"),
+                Rows = List(group, "rows").Select(ParseRow).ToList(),
+            }).ToList();
+
         private static Row ParseRow(Dictionary<string, object> r) => new Row
         {
             Label = Str(r, "label"), Short = Str(r, "short"), Pct = Num(r, "pct"), Value = Str(r, "value"),
-            ResetAt = Num(r, "reset_at"), Severity = Str(r, "severity"),
-            Window = Num(r, "window"), Elapsed = Num(r, "elapsed"), Reserve = Num(r, "reserve"),
+            ResetAt = Num(r, "reset_at"), Elapsed = Num(r, "elapsed"), Reserve = Num(r, "reserve"),
             RunoutAt = Num(r, "runout_at"), State = Str(r, "state"), Rate = Num(r, "rate"),
             Amount = Num(r, "amount"), AmountTotal = Num(r, "amount_total"),
             Count = (int)(Num(r, "count") ?? 0), Usable = (int)(Num(r, "usable") ?? 0), Tokens = Expiries(r),
@@ -260,7 +244,7 @@ namespace FleetPanel
             {
                 Cost = Num(t, "cost") ?? 0, Tokens = Num(t, "tokens") ?? 0, Input = Num(t, "input") ?? 0,
                 Output = Num(t, "output") ?? 0, CacheRead = Num(t, "cache_read") ?? 0,
-                CacheWrite = Num(t, "cache_write") ?? 0, Messages = Num(t, "messages") ?? 0,
+                CacheWrite = Num(t, "cache_write") ?? 0,
             };
         }
 
@@ -305,13 +289,12 @@ namespace FleetPanel
     internal sealed class Provider
     {
         public string Id = "", Name = "", Icon = "", Mark = "", Plan = "", Detail = "", FreshKind = "", FreshReason = "", Kind = "";
-        public double? FreshAt, Headline;
+        public double? FreshAt;
         public bool FreshStale;
         public string AccountMode = "";
         /// <summary>A sentence about a figure that needs one (how API credits are counted).</summary>
         public string Note = "";
         public Balance Balance;
-        public List<Ring> Rings = new List<Ring>();
         public List<Group> Groups = new List<Group>();
         public List<Group> AllGroups = new List<Group>();
         /// <summary>The closed account: the limit that stops it first and what needs attention.
@@ -336,7 +319,7 @@ namespace FleetPanel
 
     internal sealed class Totals
     {
-        public double Cost, Tokens, Input, Output, CacheRead, CacheWrite, Messages;
+        public double Cost, Tokens, Input, Output, CacheRead, CacheWrite;
     }
 
     internal sealed class Share
@@ -353,16 +336,9 @@ namespace FleetPanel
 
     internal sealed class Summary
     {
-        public double? Today, Week, Month, TokensToday;
+        public double? Today, Week, Month;
         public bool Estimated;
         public string State = "";
-    }
-
-    internal sealed class Ring
-    {
-        public string Label = "", State = "";
-        public double Pct;
-        public double? ResetAt, Window, Elapsed;
     }
 
     internal sealed class Glance
@@ -393,8 +369,8 @@ namespace FleetPanel
 
     internal sealed class Row
     {
-        public string Label = "", Short = "", Value = "", Severity = "", State = "";
-        public double? Pct, ResetAt, Window, Elapsed, Reserve, RunoutAt;
+        public string Label = "", Short = "", Value = "", State = "";
+        public double? Pct, ResetAt, Elapsed, Reserve, RunoutAt;
         /// <summary>Percentage points per hour lately, from Fleet's own readings.</summary>
         public double? Rate;
         /// <summary>A dollar meter's amounts (API credits): spent, and the whole grant.</summary>
@@ -470,28 +446,10 @@ namespace FleetPanel
             return "in " + seconds / 86400 + " d" + (hours > 0 ? " " + hours + " h" : "");
         }
 
-        /// <summary>When something happens: "~0:40" within twelve hours, else "in 4 d 15 h".</summary>
-        public static string Soon(double? epoch) =>
-            epoch == null ? "" : epoch.Value - Now() < 12 * 3600 ? "~" + At(epoch) : In(epoch);
-
         /// <summary>The local clock time, in the user's own format ("0:20", "12:20 AM").</summary>
         public static string At(double? epoch) =>
             // A non-breaking space keeps "12:43 AM" together when a caption wraps.
             epoch == null ? "" : Local(epoch.Value).ToString("t", CultureInfo.CurrentCulture).Replace(' ', ' ');
-
-        /// <summary>"Resets in 1 d 11 h, Thu 8:00": the countdown with the day and time.</summary>
-        public static string ResetText(double? epoch)
-        {
-            if (epoch == null)
-            {
-                return "";
-            }
-            var at = Local(epoch.Value);
-            if (at <= DateTime.Now) return "Resetting now";
-            var day = at.Date == DateTime.Now.Date ? "" : at.Date == DateTime.Now.Date.AddDays(1)
-                ? "tomorrow " : at.ToString("ddd ", CultureInfo.CurrentCulture);
-            return "Resets " + In(epoch) + " (" + day + At(epoch) + ")";
-        }
 
         /// <summary>"12 seconds ago", "4 minutes ago".</summary>
         public static string Ago(double epoch)

@@ -844,7 +844,7 @@ namespace FleetPanel
                     live.Start(placedLeft, placedTop, placedWidth, placedHeight);
                     started = true;
                 }
-                if (!live.TryTake(ref liveBytes, out var w, out var h, out var lum))
+                if (!live.TryTake(ref liveBytes, out var w, out var h))
                 {
                     return;
                 }
@@ -853,7 +853,7 @@ namespace FleetPanel
                     liveBitmap = new WriteableBitmap(w, h, 96, 96, PixelFormats.Bgr32, null);
                 }
                 liveBitmap.WritePixels(new Int32Rect(0, 0, w, h), liveBytes, w * 4, 0);
-                view.SetBackdrop(liveBitmap, lum);
+                view.SetBackdrop(liveBitmap);
             };
             liveTimer.Tick += liveFrame;
             liveTimer.Start();
@@ -893,7 +893,7 @@ namespace FleetPanel
             }
             if (capture.Capture(placedLeft, placedTop, placedWidth, placedHeight))
             {
-                view.SetBackdrop(capture.Bitmap, capture.Luminance);
+                view.SetBackdrop(capture.Bitmap);
             }
         }
 

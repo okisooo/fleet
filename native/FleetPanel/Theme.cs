@@ -16,12 +16,12 @@ namespace FleetPanel
         // Text hierarchy (WCAG-checked on faceplate and recessed bays).
         public Color Text, TextSecondary, TextTertiary;
         // Structural lines and subtle pointer washes.
-        public Color Edge, Divider, Hover, Pressed;
+        public Color Edge, Divider, Hover;
         public Color TitleSeam, TitleHighlight, HoverBorder, FocusBorder;
         // Control faces and strokes.
-        public Color ControlFill, ControlHover, ControlPressed, ControlStroke, ControlStrokeBottom, StrongStroke, StrongFill, OnAccent;
+        public Color ControlStroke, ControlStrokeBottom, StrongStroke;
         // Telemetry meters and LCD readouts.
-        public Color Track, Cyan, Accent, Caution, Critical, CautionText, CriticalText;
+        public Color Cyan, Accent, Caution, Critical, CautionText, CriticalText;
         public Color LcdText, LcdCritText, LcdWellEdge, LedOff, PaceTick;
         public Color Shadow;
         public double ShadowOpacity;
@@ -34,29 +34,18 @@ namespace FleetPanel
         public Brush MetalFace, MetalHover, MetalPressed;
         public Brush LcdGlass, LcdCritGlass, LcdCalmGlass, MeterWell;
 
-        public static bool SystemIsLight()
-        {
-            try
-            {
-                using (var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
-                {
-                    return Convert.ToInt32(key?.GetValue("AppsUseLightTheme") ?? 1) != 0;
-                }
-            }
-            catch (Exception)
-            {
-                return true;
-            }
-        }
+        public static bool SystemIsLight() => PersonalizationEnabled("AppsUseLightTheme");
 
         /// <summary>Windows' "Transparency effects" switch; off means an opaque surface.</summary>
-        public static bool TransparencyEnabled()
+        public static bool TransparencyEnabled() => PersonalizationEnabled("EnableTransparency");
+
+        private static bool PersonalizationEnabled(string setting)
         {
             try
             {
                 using (var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
                 {
-                    return Convert.ToInt32(key?.GetValue("EnableTransparency") ?? 1) != 0;
+                    return Convert.ToInt32(key?.GetValue(setting) ?? 1) != 0;
                 }
             }
             catch (Exception)
@@ -79,20 +68,13 @@ namespace FleetPanel
                     Edge = C(0xFF98ACB9),
                     Divider = C(0xFFCFD9E1),
                     Hover = C(0x1FD6F5FA),
-                    Pressed = C(0x38B9E6F0),
                     TitleSeam = C(0xFFAAB8C4),
                     TitleHighlight = C(0xE0FFFFFF),
                     HoverBorder = C(0xFF4CA2B4),
                     FocusBorder = C(0xFF1692A8),
-                    ControlFill = C(0xFFEFF4F8),
-                    ControlHover = C(0xFFE3F3F8),
-                    ControlPressed = C(0xFFC5E7EF),
                     ControlStroke = C(0xFF9BAEBB),
                     ControlStrokeBottom = C(0xFF8397A6),
                     StrongStroke = C(0xFF7D8F9E),
-                    StrongFill = C(0xFF6E808F),
-                    OnAccent = C(0xFFFFFFFF),
-                    Track = C(0xFFCBD8E2),
                     Cyan = C(0xFF38C4D8),
                     // Deep cyan (#0E7C90) for interactive small text on pale metal (4.8:1).
                     Accent = C(0xFF0E7C90),
@@ -184,20 +166,13 @@ namespace FleetPanel
                 Edge = C(0xFF52616E),
                 Divider = C(0xFF33404B),
                 Hover = C(0x2238C4D8),
-                Pressed = C(0x3638C4D8),
                 TitleSeam = C(0xFF1B2229),
                 TitleHighlight = C(0x22FFFFFF),
                 HoverBorder = C(0xFF4CC7DA),
                 FocusBorder = C(0xFF6FD6E6),
-                ControlFill = C(0xFF333E49),
-                ControlHover = C(0xFF3B4956),
-                ControlPressed = C(0xFF233740),
                 ControlStroke = C(0xFF596876),
                 ControlStrokeBottom = C(0xFF43505C),
                 StrongStroke = C(0xFF7F8E9C),
-                StrongFill = C(0xFF93A2B0),
-                OnAccent = C(0xFF0E181E),
-                Track = C(0xFF1D262E),
                 Cyan = C(0xFF40E8F6),
                 Accent = C(0xFF5AD4E6),
                 Caution = C(0xFFF4BC38),
