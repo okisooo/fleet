@@ -716,11 +716,7 @@ def collect(spec, http, header_get, M, timeout=10):
         headers.update(spec.get("headers") or {})
         if probe["style"] == "anthropic":
             headers["anthropic-version"] = "2023-06-01"
-            body = {"model": model, "max_tokens": 1,
-                    "messages": [{"role": "user", "content": "hi"}]}
-        else:
-            body = {"model": model, "max_tokens": 1,
-                    "messages": [{"role": "user", "content": "hi"}]}
+        body = {"model": model, "max_tokens": 1, "messages": [{"role": "user", "content": "hi"}]}
         status, response_headers, _ = http("POST", url, headers, body, timeout=timeout)
         out["metrics"] = metrics_from_headers(response_headers, header_get, M)
         if not out["metrics"]:

@@ -100,15 +100,15 @@ def _plan(raw):
     return PLANS.get(text.casefold(), text)
 
 
-def _money(extra):
+def looks_like_money(extra):
     text = str(extra or "").strip()
     return bool(text) and (text[0] in "$¥€£" or text.upper().endswith((" USD", " EUR", " GBP", " CNY")))
 
 
-def _zero_money(metric):
-    if metric.get("keep_zero"):
+def zero_money(metric, *, honor_keep_zero=True):
+    if honor_keep_zero and metric.get("keep_zero"):
         return False
-    if metric.get("pct") is not None or not _money(metric.get("extra")):
+    if metric.get("pct") is not None or not looks_like_money(metric.get("extra")):
         return False
     digits = re.sub(r"[^0-9.+-]", "", str(metric.get("extra")).replace(",", ""))
     try:
@@ -117,7 +117,7 @@ def _zero_money(metric):
         return False
 
 
-def _inert(metric):
+def inert_metric(metric):
     return metric.get("pct") is None and str(metric.get("extra") or "").strip().casefold() in INERT
 
 
@@ -132,7 +132,7 @@ def _row(metric, label=None, window=None, scoped=False):
     extra = str(metric.get("extra") or "").strip()
     if pct is not None:
         pct = max(0.0, min(100.0, float(pct)))
-        value = extra if _money(extra) else f"{pct:.0f}%"
+        value = extra if looks_like_money(extra) else f"{pct:.0f}%"
     else:
         value = extra or "—"
     named, seconds = _window(metric.get("label"), scoped and pct is not None)
@@ -777,8 +777,8 @@ def build(data, ts, now=None, settings=None, usage=None, rates=None, accounts=No
         if pid in hidden:
             continue
         metrics = agent.get("metrics") or []
-        inert = [metric for metric in metrics if _inert(metric)]
-        shown = [metric for metric in metrics if not _inert(metric) and not _zero_money(metric)]
+        inert = [metric for metric in metrics if inert_metric(metric)]
+        shown = [metric for metric in metrics if not inert_metric(metric) and not zero_money(metric)]
         if shown and agent.get("configured") is not False:
             all_shown = shown
             if agent.get("compact") and name != "Antigravity":

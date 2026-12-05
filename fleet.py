@@ -1313,7 +1313,7 @@ def api_grok():
             out["cached_at"] = _ts
             return out
     try:
-        auth = json.loads((HOME / ".grok" / "auth.json").read_text())
+        entry = _grok_entry()
     except FileNotFoundError:
         out["configured"] = False
         # An installed Grok CLI with no auth file has been signed out (the CLI
@@ -1329,12 +1329,6 @@ def api_grok():
         out["err"] = f"no creds ({e.__class__.__name__})"
         return out
     out["known"] = True
-    entry = None
-    if isinstance(auth, dict):
-        for v in auth.values():
-            if isinstance(v, dict) and v.get("key"):
-                entry = v
-                break
     if entry:
         expires = _epoch(entry.get("expires_at"))
         tok = (entry.get("key") or "").strip()

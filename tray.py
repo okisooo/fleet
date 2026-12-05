@@ -63,14 +63,6 @@ PANEL_VISIBLE_SECS = 6
 PANEL_STALE_SECS = 35
 TICK_SECS = 2
 RESTART_SECS = 2
-MARK = {"Claude": "CL", "Codex": "CX", "Grok": "GR", "Antigrav": "AG"}
-
-# palette (dark card -> readable regardless of OS light/dark theme)
-BG, CARD, FG, MUTED, TRACK = "#15151d", "#1e1e28", "#e8e8f0", "#9a9aa8", "#33333f"
-ACCENT = {"Claude": "#f59e0b", "Codex": "#22d3ee", "Grok": "#d946ef", "Antigrav": "#22c55e"}
-# API-key and custom providers are named by the user, so their mark and colour
-# are derived from the name instead of a table.
-API_ACCENT = ["#60a5fa", "#34d399", "#fbbf24", "#a78bfa", "#f472b6", "#38bdf8", "#fb923c", "#94a3b8"]
 _SHUTDOWN = threading.Event()
 _RUNTIME_LOGGER = logging.getLogger("fleet.runtime")
 
@@ -153,23 +145,6 @@ def _atomic_write(path, text, retries=4):
             if attempt + 1 >= retries:
                 raise
             time.sleep(0.05 * (attempt + 1))
-
-
-def _mark_for(agent):
-    letters = [char for char in str(agent or "") if char.isalnum()]
-    capitals = [char for char in letters if char.isupper()]
-    if agent in MARK:
-        return MARK[agent]
-    if len(capitals) >= 2:
-        return "".join(capitals[:2])
-    return "".join(letters[:2]).upper() if letters else "F"
-
-
-def _accent_for(agent):
-    # Stable across restarts: str hash is salted per process.
-    if agent in ACCENT:
-        return ACCENT[agent]
-    return API_ACCENT[sum(ord(char) for char in str(agent or "")) % len(API_ACCENT)]
 
 
 _ERROR_ALREADY_EXISTS = 183
