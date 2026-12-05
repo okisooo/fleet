@@ -356,6 +356,7 @@ namespace FleetPanel
 
         public void PrepareIntro()
         {
+            slideRun++;
             slider.BeginAnimation(PixelSlide.ValueProperty, null);
             if (gate != null) { CompositionTarget.Rendering -= gate; gate = null; }
             card.BeginAnimation(UIElement.OpacityProperty, null);
@@ -367,6 +368,7 @@ namespace FleetPanel
         {
             if (!Motion)
             {
+                slideRun++;
                 slider.BeginAnimation(PixelSlide.ValueProperty, null);
                 SetLift(0);
                 card.Opacity = 1;
@@ -495,17 +497,42 @@ namespace FleetPanel
             CompositionTarget.Rendering += gate;
         }
 
+        /// <summary>The most one drawn frame may advance a slide. After the app has
+        /// sat idle, Windows pages parts of it out and the first frames can stall for a
+        /// tenth of a second; a time-based slide then jumped halfway. Capping each
+        /// frame's step makes a stall pause the motion instead of skipping it.</summary>
+        private const double MaxStepMs = 12;
+        private int slideRun;
+
         private void Slide(double from, double to, double ms, IEasingFunction ease, Action done)
         {
-            slider.Tick = SetLift;
-            var anim = new DoubleAnimation(from, to, TimeSpan.FromMilliseconds(ms)) { EasingFunction = ease, FillBehavior = FillBehavior.Stop };
-            anim.Completed += (s, e) =>
+            var run = ++slideRun;
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            double last = 0, elapsed = 0;
+            var finished = false;
+            slider.Tick = _ =>
             {
-                SetLift(to);
-                done?.Invoke();
+                if (finished || run != slideRun) return;
+                var now = clock.Elapsed.TotalMilliseconds;
+                elapsed += Math.Min(now - last, MaxStepMs);
+                last = now;
+                var t = Math.Min(1, elapsed / ms);
+                SetLift(from + (to - from) * ease.Ease(t));
+                if (t < 1) return;
+                finished = true;
+                Root.Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (run != slideRun) return;
+                    slider.BeginAnimation(PixelSlide.ValueProperty, null);
+                    SetLift(to);
+                    done?.Invoke();
+                }), System.Windows.Threading.DispatcherPriority.Send);
             };
             SetLift(from);
-            slider.BeginAnimation(PixelSlide.ValueProperty, anim);
+            // The animation only paces the ticks at the display's refresh rate; the
+            // position comes from the capped clock above.
+            var pump = new DoubleAnimation(0, 1, TimeSpan.FromSeconds(10)) { RepeatBehavior = RepeatBehavior.Forever };
+            slider.BeginAnimation(PixelSlide.ValueProperty, pump);
         }
 
         public void Spin()
