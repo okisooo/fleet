@@ -1287,7 +1287,7 @@ namespace FleetPanel
             var segTray = Segmented(new[]
             {
                 ("bars", "Bars"), ("ring", "Ring"), ("number", "Number"),
-                ("xo-lcd", "LCD"), ("xo-meter", "LED")
+                ("xo-meter", "LED"), ("xo-lcd", "LCD")
             }, data.TrayIcon, value =>
             {
                 data.TrayIcon = value;

@@ -240,6 +240,8 @@ class SettingsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "settings.json"
             self.assertEqual(prefs.load(path), prefs.DEFAULTS)
+            self.assertEqual(prefs.load(path)["tray_icon"], "xo-meter")
+            self.assertEqual(tray_glyph.spec(_model(), {})["style"], "xo-meter")
             path.write_text("{not json")
             self.assertEqual(prefs.load(path), prefs.DEFAULTS)
             path.write_text(json.dumps({"units": "sideways", "tray_icon": "ring", "hidden": ["grok", 3]}))

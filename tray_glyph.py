@@ -84,7 +84,7 @@ def _pressure(provider):
 def spec(model, current):
     """What the icon shows: the provider whose limits press hardest right now."""
     rings = [p for p in (model or {}).get("providers") or [] if p.get("kind") == "rings" and p.get("rings")]
-    style = current.get("tray_icon", "bars")
+    style = current.get("tray_icon", "xo-meter")
     if not rings:
         return {"style": style, "empty": True}
     provider = max(rings, key=_pressure)

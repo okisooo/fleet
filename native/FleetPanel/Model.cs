@@ -26,7 +26,7 @@ namespace FleetPanel
         public List<Known> Known = new List<Known>();
         public Dictionary<string, string> ApiAccounts = new Dictionary<string, string>();
         public HashSet<string> DisabledApiAccounts = new HashSet<string>();
-        public string Units = "used", TrayIcon = "bars";
+        public string Units = "used", TrayIcon = "xo-meter";
         public bool Alerts = true, Cost = true;
         public Summary Summary;
         public List<Provider> History = new List<Provider>();
@@ -50,7 +50,7 @@ namespace FleetPanel
             {
                 data.Units = Str(settings, "units") == "left" ? "left" : "used";
                 var icon = Str(settings, "tray_icon");
-                data.TrayIcon = icon != "" ? icon : "bars";
+                if (icon != "") data.TrayIcon = icon;
                 data.Alerts = !(settings.TryGetValue("alerts", out var a) && a is bool on && !on);
                 data.Cost = !(settings.TryGetValue("cost", out var k) && k is bool shown && !shown);
             }
