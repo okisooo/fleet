@@ -1057,7 +1057,7 @@ class ProviderEnablementTests(unittest.TestCase):
             apikeys,
             "_get_registry_env",
             side_effect=lambda name: "registry-key" if name == "OPENROUTER_API_KEY" else None,
-        ):
+        ), mock.patch.object(apikeys.api_credentials, "read", return_value=None):
             specs = apikeys.enabled_specs({})
 
         self.assertEqual([spec["id"] for spec in specs], ["openrouter"])

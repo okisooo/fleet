@@ -16,7 +16,7 @@ import fleet
 
 PATH = fleet.CACHE.parent / "settings.json"
 UNITS = ("used", "left")
-TRAY_ICONS = ("bars", "ring", "number")
+TRAY_ICONS = ("bars", "ring", "number", "xo-lcd", "xo-meter")
 DEFAULTS = {
     "units": "used",
     "tray_icon": "bars",

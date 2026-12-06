@@ -1284,7 +1284,11 @@ namespace FleetPanel
             stack.Children.Add(BayCard("ChatGPT API credits", null, openAiBox, "ChatGPT API credit settings", "codex"));
 
             var trayBox = new StackPanel { Margin = new Thickness(4, 2, 4, 2) };
-            var segTray = Segmented(new[] { ("bars", "Bars"), ("ring", "Ring"), ("number", "Number") }, data.TrayIcon, value =>
+            var segTray = Segmented(new[]
+            {
+                ("bars", "Bars"), ("ring", "Ring"), ("number", "Number"),
+                ("xo-lcd", "LCD"), ("xo-meter", "LED")
+            }, data.TrayIcon, value =>
             {
                 data.TrayIcon = value;
                 SettingChanged?.Invoke("tray_icon", value);

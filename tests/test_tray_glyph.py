@@ -79,11 +79,40 @@ class GlyphTests(unittest.TestCase):
 
     def test_every_size_is_drawn_at_its_own_pixels(self):
         with tempfile.TemporaryDirectory() as temp:
-            path = tray_glyph.write_ico({"style": "number", "value": 78, "tone": "calm"}, Path(temp) / "i.ico")
-            with Image.open(path) as ico:
-                sizes = sorted(ico.info["sizes"])
+            for style in ("number", *tray_glyph.XO_STYLES):
+                with self.subTest(style=style):
+                    glyph = {"style": style, "value": 78, "tone": "calm"}
+                    path = tray_glyph.write_ico(glyph, Path(temp) / "i.ico")
+                    with Image.open(path) as ico:
+                        sizes = sorted(ico.info["sizes"])
+                        self.assertEqual(sizes, [(s, s) for s in tray_glyph.FRAME_SIZES])
+                        for size in tray_glyph.FRAME_SIZES:
+                            frame = ico.ico.getimage((size, size))
+                            self.assertEqual(frame.tobytes(), tray_glyph.draw(glyph, size).tobytes())
 
-        self.assertEqual(sizes, [(s, s) for s in tray_glyph.FRAME_SIZES])
+    def test_xo_styles_round_trip_and_follow_the_existing_usage_selection(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "settings.json"
+            for style in tray_glyph.XO_STYLES:
+                with self.subTest(style=style):
+                    prefs.save({"tray_icon": style, "units": "left"}, path)
+                    current = prefs.load(path)
+                    glyph = tray_glyph.spec(_model(), current)
+                    self.assertEqual((glyph["style"], glyph["provider"], glyph["value"]), (style, "Claude", 22.0))
+
+    def test_xo_frames_distinguish_usage_freshness_and_offline_at_native_sizes(self):
+        for size in tray_glyph.FRAME_SIZES:
+            for style in tray_glyph.XO_STYLES:
+                for light in (False, True):
+                    with self.subTest(size=size, style=style, light=light):
+                        readings = [{"value": value} for value in (5, 45, 85, 100)]
+                        states = readings + [{"value": 45, "stale": True}, {"empty": True}]
+                        frames = [tray_glyph.draw({"style": style, "tone": "calm", **state}, size, light)
+                                  for state in states]
+                        self.assertEqual(len({frame.tobytes() for frame in frames}), len(states))
+                        for frame in frames:
+                            self.assertEqual(frame.size, (size, size))
+                            self.assertEqual({alpha for _, alpha in frame.getchannel("A").getcolors()}, {0, 255})
 
     def test_left_mode_shows_what_remains(self):
         glyph = tray_glyph.spec(_model(), dict(prefs.DEFAULTS, units="left"))
