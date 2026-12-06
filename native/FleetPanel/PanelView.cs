@@ -381,7 +381,7 @@ namespace FleetPanel
             StartWhenSmooth(() =>
             {
                 busyUntil = DateTime.UtcNow.AddMilliseconds(220);
-                Slide(lift.Y, 0, 160, SlideOut, shown);
+                Slide(lift.Y, 0, 200, SlideOut, shown);
             });
             var started = DateTime.UtcNow;
             var frames = new List<TimeSpan>();

@@ -144,8 +144,6 @@ namespace FleetPanel
                     // so even the first open is only a move.
                     Place();
                     view.PrepareIntro();
-                    // Wait on the monitor (clipped to nothing) rather than far away.
-                    Native.SetWindowPos(hwnd, IntPtr.Zero, placedLeft, placedTop, 0, 0, Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
                 }
             };
             warm.Start();
@@ -798,11 +796,9 @@ namespace FleetPanel
             StopLiveGlass();
             clockTimer.Stop();
             view.Rest();
+            Native.SetWindowPos(hwnd, IntPtr.Zero, Away, Away, 0, 0, Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
             open = false;
             closing = false;
-            // Stay on the monitor, invisible: moving the window back from far away was
-            // what stalled the first frames of the next open after a while idle.
-            Region();
             // The next open starts on the usage page with every section closed, laid
             // out while nobody is looking.
             view.ShowUsage();
@@ -943,16 +939,6 @@ namespace FleetPanel
         {
             if (hwnd == IntPtr.Zero || placedWidth <= 0)
             {
-                return;
-            }
-            if (!open)
-            {
-                // Closed, the window waits where it opens, clipped to nothing: invisible,
-                // and every click passes through to what is beneath.
-                if (region.Right == 0 && region.Bottom == 0 && region.Top == 0) return;
-                var none = Native.CreateRectRgn(0, 0, 0, 0);
-                if (Native.SetWindowRgn(hwnd, none, false) != 0) region = default(Native.RECT);
-                else Native.DeleteObject(none);
                 return;
             }
             // From the top of the card's shadow down to the taskbar's edge: the strip of
