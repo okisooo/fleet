@@ -197,7 +197,7 @@ namespace FleetPanel
             foreach (var t in List(map, "tokens"))
             {
                 var at = Num(t, "expires");
-                if (at != null) expiries.Add(new TokenExpiry { Expires = at.Value, Count = Math.Max(1, (int)(Num(t, "count") ?? 1)) });
+                if (at != null) expiries.Add(new TokenExpiry { Expires = at.Value, Count = Math.Max(1, (int)(Num(t, "count") ?? 1)), Kind = Str(t, "kind") });
             }
             expiries.Sort((a, b) => a.Expires.CompareTo(b.Expires));
             return expiries;
@@ -434,6 +434,8 @@ namespace FleetPanel
     {
         public double Expires;
         public int Count;
+        /// <summary>Claude's kind of reset ("Fable reset", "Weekly reset"); empty for Codex.</summary>
+        public string Kind = "";
     }
 
     /// <summary>One account's waiting reset tokens.</summary>

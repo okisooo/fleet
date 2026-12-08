@@ -1,5 +1,14 @@
 # changelog
 
+## unreleased - Claude's reset credits
+
+- Claude's granted resets now show up, the way Claude Code's usage menu lists
+  them: "1 weekly · 1 Fable · usable now" on the Claude row, and each reset by
+  kind (Weekly reset, Fable reset, 5-hour reset, Full reset) with its expiry in
+  Resets and the open section. Claude lists them only to Claude Code itself, so
+  Fleet now asks for usage with Claude Code's user agent and installed version;
+  it used to get "No resets available · surface".
+
 ## unreleased - RunPod GPU spend
 
 - A **RunPod** row in API & credits shows the credit left, what the account

@@ -395,7 +395,7 @@ def _claude_account(agent, key, config_dir=None, force=False):
     if usage_cool:
         out["err"] = f"usage retry in {max(1, int(usage_cool/60))}m"
         return _cached_or(out, key)
-    hdrs = {"anthropic-beta": "oauth-2025-04-20", "User-Agent": FLEET_UA,
+    hdrs = {"anthropic-beta": "oauth-2025-04-20", "User-Agent": _claude_usage_agent(),
             "Content-Type": "application/json"}
     # cedar_ember=1 adds the usage-limit resets block, as Claude Code's own
     # usage menu asks; the plain URL leaves it null.
@@ -832,6 +832,35 @@ def _codex_resets_metric(summary, tok=None, hdr=None):
     return _resets_metric(count, tokens, usable=summary.get("applicable_available_count"))
 
 
+# Claude Code's own names for its granted resets, in the order its usage menu lists them.
+CLAUDE_RESET_KINDS = ("5-hour reset", "Weekly reset", "Fable reset", "Full reset")
+
+
+def _claude_reset_kind(grant):
+    """Claude Code's grouping: a grant that gives back weekly usage is a Fable
+    reset, else its declared type, else what it clears."""
+    kind = grant.get("type")
+    if grant.get("gives_back_weekly") or kind == "fable":
+        return "Fable reset"
+    if kind in ("session", "weekly", "full"):
+        return {"session": "5-hour reset", "weekly": "Weekly reset", "full": "Full reset"}[kind]
+    clears = [str(c) for c in grant.get("clears") or []]
+    session = "five_hour" in clears
+    other = any(c != "five_hour" for c in clears)
+    return "5-hour reset" if session and not other else "Weekly reset" if other and not session else "Full reset"
+
+
+def _claude_usage_agent():
+    """Claude Code's own user agent, with the installed version.
+
+    Claude lists granted resets only for clients it recognises: Fleet's own
+    name gets `ineligible_reason: "surface"`, and an old version "cli_version".
+    """
+    exe = _claude_cli()
+    version = _exe_version(exe) if exe else None
+    return f"claude-cli/{version} (external, cli)" if version and version != "0.0.0" else FLEET_UA
+
+
 def _claude_resets_metric(j, now=None):
     """Claude's usage-limit resets, from the blocks /api/oauth/usage?cedar_ember=1 adds.
 
@@ -839,9 +868,10 @@ def _claude_resets_metric(j, now=None):
     juniper_tide: the once-a-week 5-hour reset, when Anthropic offers it.
     """
     now = time.time() if now is None else now
-    count, tokens = 0, []
+    count, usable, tokens, kinds = 0, 0, [], {}
     ce = j.get("cedar_ember") if isinstance(j, dict) else None
     if isinstance(ce, dict):
+        cooling = (_epoch(ce.get("cooldown_until")) or 0) > now
         for grant in ce.get("grants") or []:
             if not isinstance(grant, dict) or grant.get("paused"):
                 continue
@@ -849,9 +879,15 @@ def _claude_resets_metric(j, now=None):
             if end and end <= now:
                 continue
             left = _count(grant.get("resets_left"))
+            if not left:
+                continue
+            kind = _claude_reset_kind(grant)
             count += left
-            if left and end:
-                tokens.append({"expires": end, "count": left})
+            kinds[kind] = kinds.get(kind, 0) + left
+            if grant.get("usable_now") and not cooling:
+                usable += left
+            if end:
+                tokens.append({"expires": end, "count": left, "kind": kind})
     extra = []
     jt = j.get("juniper_tide") if isinstance(j, dict) else None
     if isinstance(jt, dict) and jt.get("eligible"):
@@ -865,11 +901,16 @@ def _claude_resets_metric(j, now=None):
         return _resets_metric(count, tokens, extra)
     # The resets block is present: always say where things stand.
     if count:
-        metric = _resets_metric(count, tokens, extra)
-        lead = f"{count} reset{'s' if count != 1 else ''} left"
-        soonest = metric.get("tokens") or []
-        if soonest:
-            lead += f" · until {_day(soonest[0]['expires'])}"
+        metric = _resets_metric(count, tokens, extra, usable=usable)
+        # "1 weekly · 1 Fable", in Claude Code's own order.
+        lead = " · ".join(f"{n} {kind.removesuffix(' reset').replace('Weekly', 'weekly').replace('Full', 'full')}"
+                          for kind in CLAUDE_RESET_KINDS for n in [kinds.get(kind)] if n)
+        if usable:
+            lead += " · usable now"
+        else:
+            soonest = metric.get("tokens") or []
+            if soonest:
+                lead += f" · until {_day(soonest[0]['expires'])}"
         metric["extra"] = " · ".join([lead, *extra])
         return metric
     cool = _epoch(ce.get("cooldown_until"))

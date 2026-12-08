@@ -1509,9 +1509,10 @@ class UsageResetTests(unittest.TestCase):
             {"id": "d", "resets_left": 5, "ends_at": iso(now - 60)},
         ]}}
         metric = fleet._claude_resets_metric(payload, now=now)
-        self.assertEqual(metric["extra"], f"3 resets left · until {fleet._day(now + 3 * 86400)}")
-        self.assertEqual(metric["tokens"], [{"expires": now + 3 * 86400, "count": 2},
-                                            {"expires": now + 9 * 86400, "count": 1}])
+        # Untyped grants that name nothing they clear are full resets, as Claude Code groups them.
+        self.assertEqual(metric["extra"], f"3 full · until {fleet._day(now + 3 * 86400)}")
+        self.assertEqual(metric["tokens"], [{"expires": now + 3 * 86400, "count": 2, "kind": "Full reset"},
+                                            {"expires": now + 9 * 86400, "count": 1, "kind": "Full reset"}])
 
     def test_claude_without_the_resets_block_has_no_row(self):
         self.assertIsNone(fleet._claude_resets_metric({"cedar_ember": None, "juniper_tide": None}))
@@ -1530,13 +1531,30 @@ class ClaudeResetLineTests(unittest.TestCase):
     """With the resets block present, Claude always shows a line."""
     NOW = 1_800_000_000
 
-    def test_grants_read_as_resets_left_with_expiry(self):
-        end = self.NOW + 5 * 86400
-        iso = datetime.fromtimestamp(end, timezone.utc).isoformat()
+    def test_grants_read_by_kind_like_claude_code(self):
+        # The shapes Claude returned on 2026-12-09: a used weekly grant, a weekly
+        # reset usable now, and a full grant that gives back weekly usage (Fable).
+        week, fable = self.NOW + 7 * 86400, self.NOW + 90 * 86400
+        iso = lambda ts: datetime.fromtimestamp(ts, timezone.utc).isoformat()
         metric = fleet._claude_resets_metric({"cedar_ember": {"eligible": True, "grants": [
-            {"resets_left": 2, "ends_at": iso}]}}, now=self.NOW)
-        self.assertEqual(metric["extra"], f"2 resets left · until {fleet._day(end)}")
-        self.assertEqual(metric["resets"], end)
+            {"type": "weekly", "resets_left": 0, "ends_at": iso(self.NOW + 86400), "usable_now": False},
+            {"type": "weekly", "resets_left": 1, "ends_at": iso(week), "usable_now": True,
+             "clears": ["seven_day", "seven_day_overage_included"]},
+            {"type": "full", "resets_left": 1, "ends_at": iso(fable), "usable_now": True, "gives_back_weekly": True},
+        ]}}, now=self.NOW)
+        self.assertEqual(metric["extra"], "1 weekly · 1 Fable · usable now")
+        self.assertEqual((metric["count"], metric["usable"], metric["resets"]), (2, 2, week))
+        self.assertEqual([t["kind"] for t in metric["tokens"]], ["Weekly reset", "Fable reset"])
+        provider = {"id": "claude", "name": "Claude", "icon": None, "mark": "CL"}
+        row = {"value": metric["extra"], "tokens": metric["tokens"]}
+        self.assertEqual([line["labels"] for line in panel_model._token_lines(provider, row, self.NOW)],
+                         [["Weekly reset expires"], ["Fable reset expires"]])
+
+    def test_claude_code_user_agent_carries_the_installed_version(self):
+        with mock.patch.object(fleet, "_claude_cli", return_value="claude.exe"),                 mock.patch.object(fleet, "_exe_version", return_value="2.1.336"):
+            self.assertEqual(fleet._claude_usage_agent(), "claude-cli/2.1.336 (external, cli)")
+        with mock.patch.object(fleet, "_claude_cli", return_value=None):
+            self.assertEqual(fleet._claude_usage_agent(), fleet.FLEET_UA)
 
     def test_ineligible_or_empty_says_none_with_the_reason(self):
         metric = fleet._claude_resets_metric({"cedar_ember": {"eligible": False, "ineligible_reason": "plan_not_eligible", "grants": []}}, now=self.NOW)

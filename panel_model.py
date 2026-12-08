@@ -343,8 +343,12 @@ def _meters(groups):
     return [dict(r, short=_meter_label(r["label"])) for r in chosen]
 
 
-def _expiring(count):
-    """'1 reset token expires', '2 reset tokens expire'."""
+def _expiring(count, kind=""):
+    """'1 reset token expires', '2 reset tokens expire'; with a kind,
+    'Fable reset expires', '2 weekly resets expire'."""
+    if kind:
+        noun = kind if kind.startswith("Fable") else kind[:1].lower() + kind[1:]
+        return f"{kind} expires" if count == 1 else f"{count} {noun}s expire"
     if count == 1:
         return "1 reset token expires"
     return f"{count} reset tokens expire" if count else "Reset tokens expire"
@@ -356,14 +360,14 @@ def _token_lines(provider, row, now):
     for token in row.get("tokens") or []:
         if token["expires"] <= now:
             continue
-        key = round(token["expires"] / 60)
+        key = (round(token["expires"] / 60), token.get("kind") or "")
         line = lines.setdefault(key, {"id": provider["id"], "name": provider["name"], "icon": provider["icon"],
                                       "mark": provider["mark"], "kind": "expiry", "labels": [],
                                       "at": token["expires"], "state": "calm", "value": row.get("value"),
                                       "count": 0})
         line["count"] += token["count"]
-    for line in lines.values():
-        line["labels"] = [_expiring(line["count"])]
+    for (_, kind), line in lines.items():
+        line["labels"] = [_expiring(line["count"], kind)]
     return list(lines.values())
 
 

@@ -706,7 +706,7 @@ namespace FleetPanel
             row.Label == TokenLabel ? "Next one expires" : row.Label == "API credits" ? "Renews" : "Resets";
 
         private static string TokenExpiries(Row row) => string.Join("\n",
-            row.Tokens.Select(t => Clock.Full(t.Count == 1 ? "1 expires" : t.Count + " expire", t.Expires)));
+            row.Tokens.Select(t => (t.Kind != "" ? t.Kind + ": " : "") + Clock.Full(t.Count == 1 ? "1 expires" : t.Count + " expire", t.Expires)));
 
         private static string ShortLabel(Row row)
         {
@@ -965,8 +965,9 @@ namespace FleetPanel
                 var at = token.Expires;
                 var many = token.Count > 1 ? " · " + token.Count + " tokens" : "";
                 tickers.Add(() => countdown.Text = " · in " + Clock.Left(at) + many);
-                expires.ToolTip = Clock.Full(token.Count == 1 ? "Expires" : token.Count + " expire", at) + ". Unused tokens are lost then.";
-                Pair(sheet, "Expires", expires);
+                expires.ToolTip = (token.Kind != "" ? token.Kind + ". " : "")
+                    + Clock.Full(token.Count == 1 ? "Expires" : token.Count + " expire", at) + ". Unused tokens are lost then.";
+                Pair(sheet, token.Kind != "" ? token.Kind : "Expires", expires);
             }
             block.Children.Add(sheet);
             var note = Text("Redeem one in " + RedeemIn(p.Name) + "; Fleet only reads them.", 11, theme.TextSecondary);

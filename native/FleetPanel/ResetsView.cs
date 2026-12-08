@@ -395,7 +395,7 @@ namespace FleetPanel
                     + (account.Usable == 0 ? "" : account.Usable >= account.Count ? ", usable now" : ", " + account.Usable + " usable now"));
                 foreach (var token in account.Tokens)
                 {
-                    tip.Add("    " + Clock.Full(token.Count == 1 ? "1 expires" : token.Count + " expire", token.Expires));
+                    tip.Add("    " + (token.Kind != "" ? token.Kind + ": " : "") + Clock.Full(token.Count == 1 ? "1 expires" : token.Count + " expire", token.Expires));
                 }
                 tip.Add("    Redeem in " + RedeemIn(account.Name) + ".");
             }
