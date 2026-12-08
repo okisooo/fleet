@@ -51,7 +51,8 @@
 ## unreleased - important first, and a quicker open
 
 - The flyout now puts what matters first. Every account is one compact row:
-  the limit that stops it first as a meter with how much is left or used, the
+  the limit that stops it first as a meter with how much is left or used (since
+  the Gemini weekly entry above: the weekly limit wherever there is one), the
   exact local time it resets and a live countdown. A used-up account reads
   **Limit reached** in red. A second line appears only when something needs
   attention: a model's own limit used up, a limit on course to run out (with

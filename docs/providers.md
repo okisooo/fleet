@@ -148,9 +148,9 @@ The balance turns red below $5, or below 6 hours at the current burn. Fleet
 notifies once when the balance gets low and once when a pod has run for 2 hours,
 the pod a forgotten stop leaves running. **Open pods** opens the RunPod console.
 
-The key comes from `RUNPOD_API_KEY`, or from a one-line key file: the one named
-by `RUNPOD_API_KEY_FILE`, else `S:\Applications\XOUncensored\secrets\runpod-api-key.txt`,
-where XO's on-demand model server keeps it. Fleet only reads the file and never
+The key comes from `RUNPOD_API_KEY`, or from a one-line key file named by
+`RUNPOD_API_KEY_FILE`; without either, Fleet looks for the file at `KEY_FILE` in
+`runpod.py`. Fleet only reads the file and never
 copies, logs or shows the key. Without a key file the row reads **Waiting for
 key**, and a key RunPod refuses reads **Key rejected**. Neither falls back to an
 old reading; a network failure shows the last reading for up to an hour.
