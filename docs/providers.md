@@ -155,6 +155,20 @@ copies, logs or shows the key. Without a key file the row reads **Waiting for
 key**, and a key RunPod refuses reads **Key rejected**. Neither falls back to an
 old reading; a network failure shows the last reading for up to an hour.
 
+### ElevenLabs characters
+
+ElevenLabs bills text-to-speech by the character against a monthly allowance.
+The **ElevenLabs** card reads `https://api.elevenlabs.io/v1/user/subscription`
+every five minutes and shows `character_count` against `character_limit` (which
+includes rollover) as a monthly limit with the reset date
+(`next_character_count_reset_unix`), the character count, and the plan
+(`tier`). Every project using the key adds to the same account total.
+
+The key comes from `ELEVENLABS_API_KEY` (process or user environment), else the
+Credential Manager entry `Fleet/api/elevenlabs-verity`. It needs the `user_read`
+permission: a scoped key without it reads **Key lacks user_read**, a refused key
+**Key rejected**. A network failure shows the last reading for up to a day.
+
 ### Antigravity when closed
 
 Fleet first asks a running Antigravity language server for quota. When the app is
@@ -184,6 +198,7 @@ Free usage endpoints — enabled as soon as the variable exists:
 | `openai-admin` | `OPENAI_ADMIN_KEY` | organization cost, last 24h |
 | `anthropic` | `ANTHROPIC_API_KEY` or saved key | free connection check and console billing link |
 | `anthropic-admin` | `ANTHROPIC_ADMIN_KEY` or saved key | organization spend this month and today (UTC) |
+| `elevenlabs` | `ELEVENLABS_API_KEY` or saved `Fleet/api/elevenlabs-verity` | characters used this period, limit, reset date |
 | `runpod` | `RUNPOD_API_KEY` or a key file (see RunPod GPU pods) | credit, burn per hour, running pods, spend this month and today |
 
 Admin entries need organization billing access; workspace inference keys cannot

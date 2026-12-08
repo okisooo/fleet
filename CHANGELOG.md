@@ -1,5 +1,13 @@
 # changelog
 
+## unreleased - ElevenLabs characters
+
+- An **ElevenLabs** card shows the characters used this billing period against
+  the plan's limit (rollover included), the percentage and the reset date, from
+  `/v1/user/subscription`. One total for the account, whichever project spoke.
+  The key comes from `ELEVENLABS_API_KEY` or Credential Manager
+  (`Fleet/api/elevenlabs-verity`) and never leaves the request.
+
 ## unreleased - Gemini weekly limit while Antigravity is closed
 
 - Antigravity's Gemini weekly limit now shows while the app is closed, not only

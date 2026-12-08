@@ -27,6 +27,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import apikeys
+import elevenlabs
 import runpod
 
 for _s in (sys.stdout, sys.stderr):  # Windows consoles default to cp932/cp1252
@@ -1898,6 +1899,31 @@ def api_runpod():
     return out
 
 
+# Characters move only when a project speaks, so a day-old count is still useful.
+ELEVENLABS_CACHE_SECS = 86400
+
+
+def api_elevenlabs():
+    """ElevenLabs characters this period. A rejected key never falls back to an
+    old reading; a network failure shows the last one for up to a day."""
+    agent = "api_elevenlabs"
+    out = elevenlabs.collect(_http, M)
+    if out.get("metrics"):
+        _save_last(agent, out)
+        return out
+    if not out.get("credential_id") or out.get("err") in (elevenlabs.REJECTED, elevenlabs.NO_PERMISSION):
+        return out
+    try:
+        last = json.loads((CACHE / f"{agent}_last.json").read_text())
+        age = time.time() - last["ts"]
+        if last.get("credential_id") == out["credential_id"] and 0 <= age <= ELEVENLABS_CACHE_SECS:
+            return dict(out, plan=last.get("plan", ""), metrics=last["metrics"],
+                        cached_at=last["ts"], err=f"cached {_age(last['ts'])} ago · {out.get('err', '')}")
+    except (OSError, ValueError, TypeError, KeyError):
+        pass
+    return out
+
+
 # ================= PUBLIC API KEYS + CUSTOM ENTRIES =================
 def _api_key_specs():
     config, err = apikeys.load_config(_ROOT)
@@ -1954,7 +1980,7 @@ def collect_api_keys(specs=None):
 # Refresh now (force) bypasses the pacing but not a provider's own backoff.
 # Anthropic throttles its usage endpoint at about one call a minute; three is safe.
 PACE = {"api_claude": 180, "api_codex": 30, "api_grok": 60, "api_antigravity": 15, "api_key": 60,
-        "api_runpod": 60,
+        "api_runpod": 60, "api_elevenlabs": 300,
         **{"api_key:" + pid: 300 for pid in apikeys.api_credentials.TARGETS}}
 _LIVE = {}
 _LIVE_LOCK = threading.Lock()
@@ -2006,6 +2032,8 @@ def collect_api(force_claude=False, include_api_keys=True):
     ]
     if include_api_keys and runpod.configured():
         tasks.append(("api_runpod", runpod.LABEL, api_runpod))
+    if include_api_keys and elevenlabs.configured():
+        tasks.append(("api_elevenlabs", elevenlabs.LABEL, api_elevenlabs))
 
     def local(task):
         key, name, fetch = task

@@ -69,6 +69,7 @@ keep `_internal` beside `Fleet.exe` when upgrading a portable copy.
 | **cost estimates** | what Claude Code and Codex tokens would cost at public API prices, from local logs: today, 7 and 30 days, plus burn rate. estimates only; subscriptions are not billed per token |
 | **API providers** | OpenRouter, DeepSeek, Kimi/Moonshot, MiniMax, Z.AI, and LiteLLM balances or usage; OpenAI organization cost with an admin key |
 | **Claude API** | free connection check for a regular key; this month's and today's (UTC) organization spend for an admin key. the included Max/Team credit balance is shown only in Claude Console, which **Open billing** links to |
+| **ElevenLabs** | Text-to-speech characters used this billing period against the plan limit, with the reset date |
 | **RunPod** | GPU pod spend: credit left, burn per hour, which GPU is running and for how long, today's and this month's spend, with a low-balance warning |
 | **ChatGPT API credits** | the monthly OpenAI API credits included with ChatGPT Pro, on their own **OpenAI API** row: when they renew, and with an admin key what is left and today's spend, estimated from the linked organization's costs. OpenAI shows the exact balance only in Platform billing, which **Open billing** links to |
 | **opt-in probes** | rate-limit headers from OpenAI, Anthropic, and other supported APIs; real inference requests that may cost money |
