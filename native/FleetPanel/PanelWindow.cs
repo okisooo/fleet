@@ -203,6 +203,7 @@ namespace FleetPanel
                 if (action == "claude-sign-in") SignIn();
                 else if (action == "grok-renew") RenewGrok();
                 else if (action == "anthropic-billing") OpenBilling("https://platform.claude.com/settings/billing", "Claude");
+                else if (action == "runpod-pods") OpenBilling("https://console.runpod.io/pods", "RunPod");
                 else if (action == "openai-billing") OpenBilling("https://platform.openai.com/settings/organization/billing/overview", "OpenAI");
                 else if (action == "api-settings") { view.ShowSettings(); UpdateLayout(); }
             };

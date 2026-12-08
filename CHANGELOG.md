@@ -1,5 +1,18 @@
 # changelog
 
+## unreleased - RunPod GPU spend
+
+- A **RunPod** row in API & credits shows the credit left, what the account
+  burns per hour right now, and today's and this month's spend. While a GPU
+  pod runs, the row turns red with the GPU, how long it has run and its cost
+  per hour, and moves to the top of the card and the tray tooltip. Opened, it
+  lists every pod and when the credit runs out at this rate.
+- The balance turns red below $5 or 6 hours of burn. Fleet notifies once when
+  it gets low, and once when a pod has run for 2 hours.
+- The key is read from `RUNPOD_API_KEY` or a key file and never stored or
+  logged. A missing key file reads **Waiting for key**; a refused key reads
+  **Key rejected**.
+
 ## unreleased - OpenAI API credits at a glance
 
 - The OpenAI API credits included with ChatGPT Pro now have their own compact

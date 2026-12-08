@@ -267,11 +267,19 @@ def tooltip(model, current):
     left = current.get("units") == "left"
     lines = []
     for provider in (model or {}).get("providers") or []:
+        gpu = provider.get("gpu") or {}
+        if gpu.get("alert") == "running" and not gpu.get("stale"):
+            pod = next(p for p in gpu.get("pods") or [] if p.get("running"))
+            more = f" +{gpu['running'] - 1}" if gpu.get("running", 0) > 1 else ""
+            burn = f" · ${gpu['spend_hr']:,.2f}/h" if gpu.get("spend_hr") is not None else ""
+            lines.append(f"{provider['name']}  {pod.get('gpu')}{more} on{burn}")
+            continue
         if provider.get("kind") == "rings" and provider.get("rings"):
             parts = [f"{(100 - r['pct']) if left else r['pct']:.0f}% {r['label'].lower()}" for r in reversed(provider["rings"])]
             lines.append(f"{provider['name']}  " + " · ".join(parts) + (" left" if left else ""))
         elif provider.get("balance"):
-            lines.append(f"{provider['name']}  {provider['balance']['value']}")
+            low = " low" if gpu.get("alert") == "low" else ""
+            lines.append(f"{provider['name']}  {provider['balance']['value']}{low}")
     for item in (model or {}).get("inactive") or []:
         lines.append(f"{item['name']}  {item['label'].lower()}")
     text = "\n".join(lines) or "Fleet"

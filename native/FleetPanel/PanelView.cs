@@ -658,7 +658,7 @@ namespace FleetPanel
         }
 
         private bool Expandable(Provider p) =>
-            p.AccountMode != "" || CreditsRow(p) != null || p.Groups.Any(g => g.Rows.Count > 0) && p.Kind != "balance";
+            p.Gpu != null || p.AccountMode != "" || CreditsRow(p) != null || p.Groups.Any(g => g.Rows.Count > 0) && p.Kind != "balance";
 
         private FrameworkElement Section(Provider p, FrameworkElement summary)
         {
@@ -774,6 +774,10 @@ namespace FleetPanel
 
         private FrameworkElement Expanded(Provider p)
         {
+            if (p.Gpu != null)
+            {
+                return GpuExpanded(p, p.Gpu);
+            }
             var inner = new StackPanel { Background = Brushes.Transparent };
             if (p.AccountMode != "")
             {

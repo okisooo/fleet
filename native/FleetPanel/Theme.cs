@@ -268,6 +268,7 @@ namespace FleetPanel
             if (k.Contains("codex") || k.Contains("openai")) return Light ? C(0xFF73BC97) : C(0xFF82CCA6);
             if (k.Contains("grok")) return Light ? C(0xFF6CB3D6) : C(0xFF7BC0E3);
             if (k.Contains("openrouter")) return Light ? C(0xFFCCB048) : C(0xFFD9BE59);
+            if (k.Contains("runpod")) return Light ? C(0xFFB27AD6) : C(0xFFC793E6);
             return Cyan;
         }
 

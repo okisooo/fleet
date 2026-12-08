@@ -102,6 +102,10 @@ namespace FleetPanel
                 {
                     p.Spend = ParseSpend(spend);
                 }
+                if (item.TryGetValue("gpu", out var gp) && gp is Dictionary<string, object> gpu)
+                {
+                    p.Gpu = ParseGpu(gpu);
+                }
                 data.Providers.Add(p);
             }
             foreach (var item in List(root, "resets"))
@@ -248,6 +252,28 @@ namespace FleetPanel
             };
         }
 
+        private static Gpu ParseGpu(Dictionary<string, object> map)
+        {
+            var gpu = new Gpu
+            {
+                Balance = Num(map, "balance"), SpendHr = Num(map, "spend_hr"), HoursLeft = Num(map, "hours_left"),
+                Today = Num(map, "today"), Month = Num(map, "month"), Alert = Str(map, "alert"),
+                Running = (int)(Num(map, "running") ?? 0),
+                Low = map.TryGetValue("low", out var low) && low is bool isLow && isLow,
+                Stale = map.TryGetValue("stale", out var stale) && stale is bool isStale && isStale,
+            };
+            foreach (var pod in List(map, "pods"))
+            {
+                gpu.Pods.Add(new Pod
+                {
+                    Name = Str(pod, "name"), GpuName = Str(pod, "gpu"), Status = Str(pod, "status"),
+                    Count = (int)(Num(pod, "count") ?? 0), CostHr = Num(pod, "cost_hr"), Uptime = Num(pod, "uptime"),
+                    Running = pod.TryGetValue("running", out var r) && r is bool on && on,
+                });
+            }
+            return gpu;
+        }
+
         private static IEnumerable<Dictionary<string, object>> List(Dictionary<string, object> map, string key)
         {
             if (map.TryGetValue(key, out var value) && value is IEnumerable items && !(value is string))
@@ -301,6 +327,27 @@ namespace FleetPanel
         /// Null for an account without limits (a balance, a month's spend).</summary>
         public Glance Glance;
         public Spend Spend;
+        /// <summary>RunPod: credit, burn per hour and pods. Null for every other account.</summary>
+        public Gpu Gpu;
+    }
+
+    /// <summary>RunPod's account: what is left, what it burns now, and which pods run.</summary>
+    internal sealed class Gpu
+    {
+        public double? Balance, SpendHr, HoursLeft, Today, Month;
+        public bool Low, Stale;
+        public int Running;
+        /// <summary>"running", "low" or "": what the closed row warns about.</summary>
+        public string Alert = "";
+        public List<Pod> Pods = new List<Pod>();
+    }
+
+    internal sealed class Pod
+    {
+        public string Name = "", GpuName = "", Status = "";
+        public int Count;
+        public double? CostHr, Uptime;
+        public bool Running;
     }
 
     /// <summary>What the tokens in local agent logs would cost at API list prices.</summary>

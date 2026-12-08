@@ -25,6 +25,7 @@ from pathlib import Path
 
 import fleet
 import api_credentials
+import runpod
 
 SCHEMA = 6
 
@@ -682,6 +683,15 @@ def _inactive(agent):
     reason = str(agent.get("err") or agent.get("_inert") or "not active").strip()
     if agent.get("api_id") in api_credentials.TARGETS:
         label, tooltip, action = reason[:1].upper() + reason[1:], reason, "api-settings"
+    elif agent.get("api_id") == "runpod":
+        label = reason[:1].upper() + reason[1:]
+        tooltip = {
+            "waiting for key": "Fleet reads the RunPod API key from " + str(runpod.key_path())
+            + " (or RUNPOD_API_KEY). It appears there once XO's server has a working key.",
+            "key rejected": "RunPod answered 401 Unauthorized: the key in " + str(runpod.key_path())
+            + " is not valid. Replace it with a working key; Fleet picks it up on the next poll.",
+        }.get(reason, "RunPod: " + reason)
+        action = None
     elif _needs_sign_in(agent):
         label, tooltip, action = (
             "Signed out",
@@ -750,6 +760,26 @@ def _claude_api_credits(metrics, plan, now):
     if spent_today is not None:
         credits["today"] = spent_today
     return [credits] + [m for m in metrics if m is not month and m is not today]
+
+
+def _gpu(info, fresh):
+    """RunPod's balance, burn and pods for the panel; only the fields it draws.
+
+    `alert` is the line the closed row shows: a running GPU, since that is the
+    money leak, else a low balance. A cached reading never claims a GPU is
+    running now; it says when it was last seen.
+    """
+    if not isinstance(info, dict):
+        return None
+    pods = [{key: pod.get(key) for key in ("name", "gpu", "count", "cost_hr", "running", "status", "uptime")}
+            for pod in info.get("pods") or [] if isinstance(pod, dict)]
+    running = [pod for pod in pods if pod.get("running")]
+    out = {key: info.get(key) for key in ("balance", "spend_hr", "hours_left", "low", "today", "month")}
+    out["pods"] = pods
+    out["running"] = len(running)
+    out["alert"] = "running" if running else "low" if info.get("low") else None
+    out["stale"] = bool(fresh)
+    return out
 
 
 def build(data, ts, now=None, settings=None, usage=None, rates=None, accounts=None):
@@ -834,6 +864,7 @@ def build(data, ts, now=None, settings=None, usage=None, rates=None, accounts=No
                 "glance": _glance(groups),
                 "note": next((str(m["note"]) for m in all_shown if m.get("note")), ""),
                 "spend": _spend(pid, shown, usage) if cost_on else None,
+                "gpu": _gpu(agent.get("runpod"), fresh),
                 "account": {"mode": agent["account"]["mode"]}
                 if pid in api_credentials.TARGETS and isinstance(agent.get("account"), dict)
                 and agent["account"].get("mode") in ("spend", "connection") else None,
@@ -843,6 +874,8 @@ def build(data, ts, now=None, settings=None, usage=None, rates=None, accounts=No
             if not entry.get("err") and inert:
                 entry["_inert"] = str(inert[0].get("extra") or "off")
             inactive.append(_inactive(entry))
+    # A running GPU is money leaving now: its row leads the money card and the tooltip.
+    providers.sort(key=lambda provider: not (provider.get("gpu") or {}).get("alert"))
     fresh = sum(1 for provider in providers if provider["freshness"] is None)
     return {
         "schema": SCHEMA,

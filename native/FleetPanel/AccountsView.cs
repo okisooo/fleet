@@ -805,6 +805,10 @@ namespace FleetPanel
         /// <summary>A balance or spend account on one compact line with a recessed readout.</summary>
         private FrameworkElement MoneySummary(Provider p)
         {
+            if (p.Gpu != null)
+            {
+                return GpuSummary(p, p.Gpu);
+            }
             var credits = CreditsRow(p);
             if (credits != null)
             {

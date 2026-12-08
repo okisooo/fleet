@@ -85,13 +85,54 @@ def evaluate(model, current, state, now=None):
                     out.append((f"{subject} runs out {when}",
                                 f"{pct:.0f}% used at this pace. It resets {_until(reset - now)}."))
                 windows[key] = entry
+    gpu_state, gpu_alerts = _gpu(model, (state or {}).get("gpu"), now)
+    out.extend(gpu_alerts)
     # Forget limits that disappeared long ago, so the file stays small.
     windows = {k: v for k, v in windows.items() if k in seen or float(v.get("reset_at", 0)) > now - 7 * 86400}
     if not current.get("alerts", True):
         out = []
     elif float(current.get("mute_until") or 0) > now:
         out = []
-    return out, {"windows": windows}
+    return out, {"windows": windows, "gpu": gpu_state}
+
+
+# A pod XO forgot to stop is the leak to catch: say so once per run, at this age.
+GPU_LONG_RUN = 2 * 3600
+
+
+def _gpu(model, state, now):
+    """RunPod: a low balance once until it recovers, and each pod run once it runs long."""
+    state = dict(state or {})
+    out = []
+    provider = next((p for p in (model or {}).get("providers") or [] if p.get("gpu")), None)
+    gpu = (provider or {}).get("gpu")
+    if not gpu or gpu.get("stale"):
+        return state, out
+    name = provider.get("name") or "RunPod"
+    if gpu.get("low") and not state.get("low"):
+        hours = gpu.get("hours_left")
+        body = f"${gpu.get('balance') or 0:,.2f} left"
+        if hours is not None:
+            body += f", about {hours:.0f} h at ${gpu.get('spend_hr') or 0:,.2f}/h"
+        out.append((f"{name} balance is low", body + ". Pods stop when it runs out."))
+    state["low"] = bool(gpu.get("low"))
+    # Runs already announced, as [pod name, start time]; a run that ended is forgotten.
+    told = [run for run in state.get("runs") or [] if isinstance(run, list) and len(run) == 2]
+    keep = []
+    for pod in gpu.get("pods") or []:
+        uptime = pod.get("uptime")
+        if not pod.get("running") or not isinstance(uptime, (int, float)) or uptime < GPU_LONG_RUN:
+            continue
+        start = now - uptime
+        known = next((run for run in told if run[0] == pod.get("name") and abs(run[1] - start) < SAME_WINDOW), None)
+        keep.append(known or [pod.get("name"), start])
+        if known is None:
+            cost = pod.get("cost_hr")
+            spent = f" About ${cost * uptime / 3600:,.2f} so far at ${cost:,.2f}/h." if cost else ""
+            out.append((f"{name} {pod.get('gpu')} has run for {_until(uptime)[3:]}",
+                        f"Pod {pod.get('name')} is still running.{spent}"))
+    state["runs"] = keep
+    return state, out
 
 
 def load_state(path):

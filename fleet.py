@@ -27,6 +27,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import apikeys
+import runpod
 
 for _s in (sys.stdout, sys.stderr):  # Windows consoles default to cp932/cp1252
     try:
@@ -204,7 +205,7 @@ def _save_last(agent, out):
     if not out.get("metrics"):
         return
     try:
-        metadata = {key: out[key] for key in ("credential_id", "account") if key in out}
+        metadata = {key: out[key] for key in ("credential_id", "account", "runpod") if key in out}
         (CACHE / f"{agent}_last.json").write_text(json.dumps(
             {"ts": time.time(), "plan": out.get("plan", ""), "metrics": out["metrics"], **metadata}))
     except Exception:
@@ -1827,6 +1828,31 @@ def _agy_credit_balance():
 API_PROVIDERS = [api_claude, api_codex, api_grok, api_antigravity]
 
 
+# A pod's state changes in minutes, so an older reading is not worth showing.
+RUNPOD_CACHE_SECS = 3600
+
+
+def api_runpod():
+    """RunPod balance, burn and pods. A rejected or missing key never falls back
+    to an old reading; a network failure shows the last one for up to an hour."""
+    agent = "api_runpod"
+    out = runpod.collect(_http, M)
+    if out.get("metrics"):
+        _save_last(agent, out)
+        return out
+    if not out.get("credential_id") or out.get("err") == runpod.REJECTED:
+        return out
+    try:
+        last = json.loads((CACHE / f"{agent}_last.json").read_text())
+        age = time.time() - last["ts"]
+        if last.get("credential_id") == out["credential_id"] and 0 <= age <= RUNPOD_CACHE_SECS and last.get("runpod"):
+            return dict(out, plan=last.get("plan", ""), metrics=last["metrics"], runpod=last["runpod"],
+                        cached_at=last["ts"], err=f"cached {_age(last['ts'])} ago · {out.get('err', '')}")
+    except (OSError, ValueError, TypeError, KeyError):
+        pass
+    return out
+
+
 # ================= PUBLIC API KEYS + CUSTOM ENTRIES =================
 def _api_key_specs():
     config, err = apikeys.load_config(_ROOT)
@@ -1883,6 +1909,7 @@ def collect_api_keys(specs=None):
 # Refresh now (force) bypasses the pacing but not a provider's own backoff.
 # Anthropic throttles its usage endpoint at about one call a minute; three is safe.
 PACE = {"api_claude": 180, "api_codex": 30, "api_grok": 60, "api_antigravity": 15, "api_key": 60,
+        "api_runpod": 60,
         **{"api_key:" + pid: 300 for pid in apikeys.api_credentials.TARGETS}}
 _LIVE = {}
 _LIVE_LOCK = threading.Lock()
@@ -1932,6 +1959,8 @@ def collect_api(force_claude=False, include_api_keys=True):
          lambda a=(name, key, folder): _claude_account(*a, force=force_claude))
         for name, key, folder in extra
     ]
+    if include_api_keys and runpod.configured():
+        tasks.append(("api_runpod", runpod.LABEL, api_runpod))
 
     def local(task):
         key, name, fetch = task

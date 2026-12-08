@@ -129,6 +129,31 @@ before purchased credits, and do not raise ChatGPT or Codex usage limits.
 - **Open billing** opens OpenAI Platform billing, the only place with the exact
   balance. Fleet only reads; it never claims, links or spends the credits.
 
+### RunPod GPU pods
+
+RunPod bills a GPU pod by the second while it runs, so Fleet shows it as money
+leaving now rather than as a limit. The **RunPod** row in API & credits reads
+one GraphQL request a minute (`https://api.runpod.io/graphql`):
+
+- the credit balance (`clientBalance`) and the current burn per hour
+  (`currentSpendPerHr`), and how long the credit lasts at that rate;
+- every pod with its GPU, price per hour and status. While a pod runs, the row
+  turns red with the GPU's name and how long it has run, and leads the money
+  card and the tray tooltip;
+- this month's and today's spend (UTC days) from the daily billing summary,
+  read every ten minutes. If that read fails, the rest still shows.
+
+The balance turns red below $5, or below 6 hours at the current burn. Fleet
+notifies once when the balance gets low and once when a pod has run for 2 hours,
+the pod a forgotten stop leaves running. **Open pods** opens the RunPod console.
+
+The key comes from `RUNPOD_API_KEY`, or from a one-line key file: the one named
+by `RUNPOD_API_KEY_FILE`, else `S:\Applications\XOUncensored\secrets\runpod-api-key.txt`,
+where XO's on-demand model server keeps it. Fleet only reads the file and never
+copies, logs or shows the key. Without a key file the row reads **Waiting for
+key**, and a key RunPod refuses reads **Key rejected**. Neither falls back to an
+old reading; a network failure shows the last reading for up to an hour.
+
 ### Antigravity when closed
 
 Fleet first asks a running Antigravity language server for quota. When the app is
@@ -156,6 +181,7 @@ Free usage endpoints — enabled as soon as the variable exists:
 | `openai-admin` | `OPENAI_ADMIN_KEY` | organization cost, last 24h |
 | `anthropic` | `ANTHROPIC_API_KEY` or saved key | free connection check and console billing link |
 | `anthropic-admin` | `ANTHROPIC_ADMIN_KEY` or saved key | organization spend this month and today (UTC) |
+| `runpod` | `RUNPOD_API_KEY` or a key file (see RunPod GPU pods) | credit, burn per hour, running pods, spend this month and today |
 
 Admin entries need organization billing access; workspace inference keys cannot
 read billing reports. Use the Admin key field for Claude billing credentials.
