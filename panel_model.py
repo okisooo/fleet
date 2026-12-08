@@ -315,8 +315,8 @@ def _meter_label(label):
 def _meters(groups):
     """The limits a closed section shows, shortest window first.
 
-    A model family (Antigravity's Gemini, Claude) shows its busiest window under
-    the family's name. Otherwise the all-model limits, at most two; a scoped one
+    A model family (Antigravity's Gemini, Claude) shows its weekly limit under
+    the family's name, else its busiest window. Otherwise the all-model limits, at most two; a scoped one
     (Claude's "Fable weekly") joins only while it is the fullest of all.
     """
     titled = [g for g in groups if g.get("title")]
@@ -325,7 +325,8 @@ def _meters(groups):
         for group in titled:
             timed = [r for r in group["rows"] if r.get("pct") is not None]
             if timed:
-                row = max(timed, key=lambda r: (r["pct"], -(r.get("window") or 0)))
+                weekly = [r for r in timed if r["label"] == "Weekly limit"]
+                row = max(weekly or timed, key=lambda r: (r["pct"], -(r.get("window") or 0)))
                 out.append(dict(row, short=group["title"]))
         return out
     rows = [r for g in groups for r in g["rows"]
@@ -603,7 +604,11 @@ def _glance(groups):
     if blocked:
         binding = min(blockers, key=until)
     else:
-        binding = max(open_rows, key=lambda p: (p[1]["pct"], p[1].get("window") or 0, -until(p)))
+        # The bar is the weekly limit wherever there is one, as every provider
+        # shows it; the 5-hour window is in the open section (and an alert when
+        # it nearly runs out).
+        weekly = [pair for pair in open_rows if pair[1]["label"] == "Weekly limit"]
+        binding = max(weekly or open_rows, key=lambda p: (p[1]["pct"], p[1].get("window") or 0, -until(p)))
     # A run-out says more than "almost used up": it says when.
     running = [pair for pair in timed if pair[1].get("runout_at") and pair[1]["state"] != "full"]
     soonest = None if blocked or not running else min(running, key=lambda p: p[1]["runout_at"])

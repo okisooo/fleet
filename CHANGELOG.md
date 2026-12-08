@@ -13,6 +13,8 @@
 - Antigravity's Gemini weekly limit now shows while the app is closed, not only
   the 5-hour limit. Google sends the Gemini group only to the app's own "hub"
   client, so Fleet now asks the way Antigravity's language server does.
+- Antigravity's bar is its Gemini weekly limit, like every other account's;
+  the 5-hour limit is in the open section, and warns when it nearly runs out.
 
 ## unreleased - Claude's reset credits
 

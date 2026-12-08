@@ -325,13 +325,13 @@ class DashboardModelTests(unittest.TestCase):
         meters = model["providers"][0]["meters"]
         self.assertEqual([m["short"] for m in meters], ["5-hour", "Weekly", "Fable wk"])
 
-    def test_each_model_family_shows_its_busiest_window_under_its_name(self):
+    def test_each_model_family_shows_its_weekly_limit_under_its_name(self):
         model = self.build([{"agent": "Antigrav", "err": "", "metrics": [
             _metric("Weekly", 3), _metric("Session", 12), _metric("Claude Wk", 40), _metric("Claude", 5)]}])
 
         meters = model["providers"][0]["meters"]
         self.assertEqual([(m["short"], m["label"], m["pct"]) for m in meters],
-                         [("Gemini", "5-hour limit", 12), ("Claude", "Weekly limit", 40)])
+                         [("Gemini", "Weekly limit", 3), ("Claude", "Weekly limit", 40)])
 
     def test_the_spend_window_follows_the_shortest_limit(self):
         data = [{"agent": "Claude", "err": "", "metrics": [
@@ -475,6 +475,14 @@ class GlanceTests(unittest.TestCase):
         glance = self.glance({}, name="Antigrav", metrics=metrics)
         self.assertFalse(glance["blocked"])
         self.assertEqual((glance["row"]["short"], glance["row"]["pct"]), ("Gemini weekly", 30))
+
+    def test_the_bar_is_the_weekly_limit_even_when_the_five_hour_is_busier(self):
+        metrics = [{"label": "Weekly", "pct": 12, "resets": 1000 + 5 * 86400, "group": "Gemini", "window": "weekly"},
+                   {"label": "Session", "pct": 19, "resets": 1000 + 3600, "group": "Gemini", "window": "5h"},
+                   {"label": "Claude Wk", "pct": 0, "group": "Claude & GPT", "window": "weekly"}]
+        self.assertEqual(self.glance({}, name="Antigrav", metrics=metrics)["row"]["short"], "Gemini weekly")
+        self.assertEqual(self.glance({}, metrics=[_metric("Session", 60, 1000 + 3600),
+                                                  _metric("Weekly", 30, 1000 + 86400)])["row"]["short"], "Weekly")
 
     def test_reset_tokens_and_api_credits_are_not_limits(self):
         glance = self.glance({"plan": "prolite"}, name="Codex", metrics=[
