@@ -168,7 +168,8 @@ def parse_pods(raw):
 
 
 def parse_billing(myself, now):
-    """(today, month) in dollars from a DAILY summary, UTC days; None if absent."""
+    """(today, month) in dollars from a DAILY summary, UTC days. None without a
+    bucket this month; today is None without a bucket for today."""
     billing = myself.get("billing") if isinstance(myself, dict) else None
     rows = billing.get("summary") if isinstance(billing, dict) else None
     if not isinstance(rows, list):
@@ -179,7 +180,7 @@ def parse_billing(myself, now):
     # Buckets are stamped at the start of their day. Half a day of slack keeps
     # the right buckets if the API stamps them at a local rather than UTC midnight.
     slack = 43200
-    spent_today = spent_month = 0.0
+    spent_today = spent_month = None
     for row in rows:
         if not isinstance(row, dict):
             continue
@@ -187,10 +188,14 @@ def parse_billing(myself, now):
         if at is None or at < month - slack:
             continue
         amount = sum(_number(row.get(field)) or 0.0 for field in _BILLING_FIELDS)
-        spent_month += amount
+        spent_month = (spent_month or 0.0) + amount
         if at >= today - slack:
-            spent_today += amount
-    return round(spent_today, 4), round(spent_month, 4)
+            spent_today = (spent_today or 0.0) + amount
+    # No bucket means RunPod has not billed that span yet, not that it cost $0:
+    # a new account answers with an empty summary while its balance already falls.
+    if spent_month is None:
+        return None
+    return (round(spent_today, 4) if spent_today is not None else None), round(spent_month, 4)
 
 
 def _billing(http, key, credential, now, timeout):
@@ -259,7 +264,8 @@ def collect(http, M, timeout=10, now=None):
     if spend_hr is not None:
         metrics.append(dict(M("Burn rate", extra=_money(spend_hr) + "/h"), keep_zero=True))
     if billing:
-        metrics.append(dict(M("Today", extra=_money(billing[0])), keep_zero=True))
+        if billing[0] is not None:
+            metrics.append(dict(M("Today", extra=_money(billing[0])), keep_zero=True))
         metrics.append(dict(M("This month", extra=_money(billing[1])), keep_zero=True))
     out["metrics"] = metrics
     out["runpod"] = info

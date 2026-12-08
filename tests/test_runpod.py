@@ -119,6 +119,11 @@ class CollectTests(unittest.TestCase):
         self.assertNotIn("today", out["runpod"])
         self.assertEqual(out["runpod"]["balance"], 23.4)
 
+    def test_an_empty_billing_summary_shows_no_spend_rather_than_zero(self):
+        self.assertIsNone(runpod.parse_billing({"billing": {"summary": []}}, NOW))
+        older = [{"time": "2025-12-03T00:00:00.000Z", "gpuCloudAmount": 2.0}]
+        self.assertEqual(runpod.parse_billing({"billing": {"summary": older}}, NOW), (None, 2.0))
+
     def test_low_balance_by_amount_or_by_hours_left(self):
         self.assertTrue(runpod.summarize(3.0, 0.0, [])["low"])
         self.assertTrue(runpod.summarize(4.0 * 6 - 1, 4.0, [])["low"])

@@ -141,7 +141,8 @@ one GraphQL request a minute (`https://api.runpod.io/graphql`):
   turns red with the GPU's name and how long it has run, and leads the money
   card and the tray tooltip;
 - this month's and today's spend (UTC days) from the daily billing summary,
-  read every ten minutes. If that read fails, the rest still shows.
+  read every ten minutes. If that read fails, the rest still shows. A day
+  RunPod has not billed yet is left out rather than shown as $0.
 
 The balance turns red below $5, or below 6 hours at the current burn. Fleet
 notifies once when the balance gets low and once when a pod has run for 2 hours,
