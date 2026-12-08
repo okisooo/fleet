@@ -129,11 +129,53 @@ before purchased credits, and do not raise ChatGPT or Codex usage limits.
 - **Open billing** opens OpenAI Platform billing, the only place with the exact
   balance. Fleet only reads; it never claims, links or spends the credits.
 
+### RunPod GPU pods
+
+RunPod bills a GPU pod by the second while it runs, so Fleet shows it as money
+leaving now rather than as a limit. The **RunPod** row in API & credits reads
+one GraphQL request a minute (`https://api.runpod.io/graphql`):
+
+- the credit balance (`clientBalance`) and the current burn per hour
+  (`currentSpendPerHr`), and how long the credit lasts at that rate;
+- every pod with its GPU, price per hour and status. While a pod runs, the row
+  turns red with the GPU's name and how long it has run, and leads the money
+  card and the tray tooltip;
+- this month's and today's spend (UTC days) from the daily billing summary,
+  read every ten minutes. If that read fails, the rest still shows. A day
+  RunPod has not billed yet is left out rather than shown as $0.
+
+The balance turns red below $5, or below 6 hours at the current burn. Fleet
+notifies once when the balance gets low and once when a pod has run for 2 hours,
+the pod a forgotten stop leaves running. **Open pods** opens the RunPod console.
+
+The key comes from `RUNPOD_API_KEY`, or from a one-line key file named by
+`RUNPOD_API_KEY_FILE`; without either, Fleet looks for the file at `KEY_FILE` in
+`runpod.py`. Fleet only reads the file and never
+copies, logs or shows the key. Without a key file the row reads **Waiting for
+key**, and a key RunPod refuses reads **Key rejected**. Neither falls back to an
+old reading; a network failure shows the last reading for up to an hour.
+
+### ElevenLabs characters
+
+ElevenLabs bills text-to-speech by the character against a monthly allowance.
+The **ElevenLabs** card reads `https://api.elevenlabs.io/v1/user/subscription`
+every five minutes and shows `character_count` against `character_limit` (which
+includes rollover) as a monthly limit with the reset date
+(`next_character_count_reset_unix`), the character count, and the plan
+(`tier`). Every project using the key adds to the same account total.
+
+The key comes from `ELEVENLABS_API_KEY` (process or user environment), else the
+Credential Manager entry `Fleet/api/elevenlabs-verity`. It needs the `user_read`
+permission: a scoped key without it reads **Key lacks user_read**, a refused key
+**Key rejected**. A network failure shows the last reading for up to a day.
+
 ### Antigravity when closed
 
 Fleet first asks a running Antigravity language server for quota. When the app is
 closed, Fleet reads the existing local OAuth state and calls Google's Code Assist
-quota service directly. If the access token has expired, Fleet discovers OAuth
+quota service directly, identifying itself the way the app's language server
+does (`antigravity/hub/<installed version>`); Google includes the Gemini group,
+with its weekly and 5-hour limits, only for that client. If the access token has expired, Fleet discovers OAuth
 client metadata from an installed Antigravity executable, refreshes the token
 through Google's token endpoint, and keeps only the refreshed access token in
 Fleet's cache. Client metadata is not copied into the repository or persisted by
@@ -156,6 +198,8 @@ Free usage endpoints — enabled as soon as the variable exists:
 | `openai-admin` | `OPENAI_ADMIN_KEY` | organization cost, last 24h |
 | `anthropic` | `ANTHROPIC_API_KEY` or saved key | free connection check and console billing link |
 | `anthropic-admin` | `ANTHROPIC_ADMIN_KEY` or saved key | organization spend this month and today (UTC) |
+| `elevenlabs` | `ELEVENLABS_API_KEY` or saved `Fleet/api/elevenlabs-verity` | characters used this period, limit, reset date |
+| `runpod` | `RUNPOD_API_KEY` or a key file (see RunPod GPU pods) | credit, burn per hour, running pods, spend this month and today |
 
 Admin entries need organization billing access; workspace inference keys cannot
 read billing reports. Use the Admin key field for Claude billing credentials.

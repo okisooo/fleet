@@ -28,3 +28,9 @@ The files were retrieved from provider-owned sites on 2026-07-27:
 Inclusion here does not grant downstream permission to reuse a provider's
 artwork under Fleet's MIT license. Provider brand terms may change, and a
 provider may require Fleet to change or stop using its mark.
+
+## interface fonts
+
+The native flyout embeds a subset of:
+
+- **OKISO Sans** — licensed under the SIL Open Font License 1.1 (`native/FleetPanel/Assets/OKISOSans-OFL.txt`).

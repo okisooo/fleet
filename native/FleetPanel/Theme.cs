@@ -1,55 +1,51 @@
 using System;
+using System.Windows;
 using System.Windows.Media;
 using Microsoft.Win32;
 
 namespace FleetPanel
 {
     /// <summary>
-    /// Colours for one OS theme, taken from Windows 11's own design tokens (the
-    /// values WinUI ships), so the flyout sits beside the system's flyouts as one
-    /// of them. Text and lines are tokens; colour is kept for state.
+    /// Aetherware Studio tokens for the two OS themes: Air (pale cool brushed metal,
+    /// recessed bays and cyan pixel LCDs) and Dusk (cool gunmetal slate with luminous
+    /// cyan LCDs). All composite brushes are frozen once per theme.
     /// </summary>
     internal sealed class Theme
     {
         public bool Light;
-        // Text: primary, secondary, tertiary (WinUI TextFillColor*).
+        // Text hierarchy (WCAG-checked on faceplate and recessed bays).
         public Color Text, TextSecondary, TextTertiary;
-        // Lines and quiet fills: card edge, hairline dividers, hover and press.
-        public Color Edge, Divider, Hover, Pressed;
-        // Buttons and switches (ControlFill / ControlStroke / ControlStrong*).
-        public Color ControlFill, ControlHover, ControlPressed, ControlStroke, ControlStrokeBottom, StrongStroke, StrongFill, OnAccent;
-        // Meters: track, normal fill (the user's accent), and the two states that matter.
-        public Color Track, Accent, Caution, Critical, CautionText, CriticalText;
+        // Structural lines and subtle pointer washes.
+        public Color Edge, Divider, Hover;
+        public Color TitleSeam, TitleHighlight, HoverBorder, FocusBorder;
+        // Control faces and strokes.
+        public Color ControlStroke, ControlStrokeBottom, StrongStroke;
+        // Telemetry meters and LCD readouts.
+        public Color Cyan, Accent, Caution, Critical, CautionText, CriticalText;
+        public Color LcdText, LcdCritText, LcdWellEdge, LedOff, PaceTick;
         public Color Shadow;
         public double ShadowOpacity;
-        // Acrylic, as Windows composes it: a luminosity layer evens out the
-        // brightness of whatever is behind, a colour layer tints it, grain on top.
+        // Live backdrop acrylic parameters (GlassEffect).
         public Color Fallback, Luminosity, Tint;
         public double LuminosityOpacity, TintOpacity, Grain;
 
-        public static bool SystemIsLight()
-        {
-            try
-            {
-                using (var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
-                {
-                    return Convert.ToInt32(key?.GetValue("AppsUseLightTheme") ?? 1) != 0;
-                }
-            }
-            catch (Exception)
-            {
-                return true;
-            }
-        }
+        // Frozen hardware surface brushes.
+        public Brush Faceplate, TitleBar, RaisedRim, RecessRim, BayFill, SubWellFill;
+        public Brush MetalFace, MetalHover, MetalPressed;
+        public Brush LcdGlass, LcdCritGlass, LcdCalmGlass, MeterWell;
+
+        public static bool SystemIsLight() => PersonalizationEnabled("AppsUseLightTheme");
 
         /// <summary>Windows' "Transparency effects" switch; off means an opaque surface.</summary>
-        public static bool TransparencyEnabled()
+        public static bool TransparencyEnabled() => PersonalizationEnabled("EnableTransparency");
+
+        private static bool PersonalizationEnabled(string setting)
         {
             try
             {
                 using (var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
                 {
-                    return Convert.ToInt32(key?.GetValue("EnableTransparency") ?? 1) != 0;
+                    return Convert.ToInt32(key?.GetValue(setting) ?? 1) != 0;
                 }
             }
             catch (Exception)
@@ -60,46 +56,220 @@ namespace FleetPanel
 
         public static Theme Create(bool light)
         {
-            var accent = SystemAccent(light) ?? (light ? C(0xFF005FB8) : C(0xFF60CDFF));
             if (light)
             {
+                // Aetherware Studio · Air
                 return new Theme
                 {
                     Light = true,
-                    Text = C(0xE4000000), TextSecondary = C(0x9E000000), TextTertiary = C(0x72000000),
-                    Edge = C(0x14000000), Divider = C(0x0F000000), Hover = C(0x09000000), Pressed = C(0x06000000),
-                    ControlFill = C(0xB3FFFFFF), ControlHover = C(0x80F9F9F9), ControlPressed = C(0x4DF9F9F9),
-                    ControlStroke = C(0x0F000000), ControlStrokeBottom = C(0x29000000),
-                    StrongStroke = C(0x72000000), StrongFill = C(0x72000000), OnAccent = C(0xFFFFFFFF),
-                    Track = C(0x14000000), Accent = accent,
-                    Caution = C(0xFFE08A00), Critical = C(0xFFC42B1C), CautionText = C(0xFF9D5D00), CriticalText = C(0xFFC42B1C),
-                    Shadow = C(0xFF172238), ShadowOpacity = 0.15,
-                    Fallback = C(0xFFF3F3F3), Luminosity = C(0xFFF9F9F9), Tint = C(0xFFFCFCFC),
-                    LuminosityOpacity = 0.90, TintOpacity = 0.0, Grain = 0.010,
+                    Text = C(0xFF36414B),
+                    TextSecondary = C(0xFF5A6875),
+                    TextTertiary = C(0xFF768593),
+                    Edge = C(0xFF98ACB9),
+                    Divider = C(0xFFCFD9E1),
+                    Hover = C(0x1FD6F5FA),
+                    TitleSeam = C(0xFFAAB8C4),
+                    TitleHighlight = C(0xE0FFFFFF),
+                    HoverBorder = C(0xFF4CA2B4),
+                    FocusBorder = C(0xFF1692A8),
+                    ControlStroke = C(0xFF9BAEBB),
+                    ControlStrokeBottom = C(0xFF8397A6),
+                    StrongStroke = C(0xFF7D8F9E),
+                    Cyan = C(0xFF38C4D8),
+                    // Deep cyan (#0E7C90) for interactive small text on pale metal (4.8:1).
+                    Accent = C(0xFF0E7C90),
+                    Caution = C(0xFFDC8E12),
+                    Critical = C(0xFFDC3858),
+                    CautionText = C(0xFF965800),
+                    CriticalText = C(0xFFB52240),
+                    LcdText = C(0xFF0D6B7C),
+                    LcdCritText = C(0xFFA31F3C),
+                    LcdWellEdge = C(0xFFA7C1CE),
+                    LedOff = C(0xFFB9CAD6),
+                    PaceTick = C(0xFF3F4B56),
+                    Shadow = C(0xFF1A2836),
+                    ShadowOpacity = 0.18,
+                    Fallback = C(0xFFECF2F7),
+                    Luminosity = C(0xFFEEF4F8),
+                    Tint = C(0xFFF3F8FB),
+                    LuminosityOpacity = 0.91,
+                    TintOpacity = 0.34,
+                    Grain = 0.008,
+
+                    Faceplate = Grad(
+                        (C(0xEEFAFDFE), 0.0),
+                        (C(0xEAEEF4F9), 0.38),
+                        (C(0xEEDFE8EF), 1.0)),
+                    TitleBar = Grad(
+                        (C(0xFFFBFDFF), 0.0),
+                        (C(0xFFEDF4F9), 0.38),
+                        (C(0xFFD9E5EF), 0.70),
+                        (C(0xFFCDDBE7), 1.0)),
+                    RaisedRim = Grad(
+                        (C(0xFFFFFFFF), 0.0),
+                        (C(0xB4FFFFFF), 0.35),
+                        (C(0x367F94A4), 1.0)),
+                    RecessRim = Grad(
+                        (C(0xFF8BA1B1), 0.0),
+                        (C(0xFFB7C9D5), 0.48),
+                        (C(0xFFF9FCFE), 1.0)),
+                    BayFill = Grad(
+                        (C(0xFFE2EBF2), 0.0),
+                        (C(0xFFF6FAFD), 0.14),
+                        (C(0xFFECF2F7), 1.0)),
+                    SubWellFill = Grad(
+                        (C(0xFFDCE6EE), 0.0),
+                        (C(0xFFEDF3F8), 0.22),
+                        (C(0xFFE6EEF4), 1.0)),
+                    MetalFace = Grad(
+                        (C(0xFFFDFEFF), 0.0),
+                        (C(0xFFEEF4F9), 0.38),
+                        (C(0xFFD6E2EB), 0.74),
+                        (C(0xFFE9F0F5), 1.0)),
+                    MetalHover = Grad(
+                        (C(0xFFFFFFFF), 0.0),
+                        (C(0xFFE6F6FA), 0.42),
+                        (C(0xFFCDE8F0), 0.76),
+                        (C(0xFFE0F3F8), 1.0)),
+                    MetalPressed = Grad(
+                        (C(0xFFBBDCE5), 0.0),
+                        (C(0xFFCCEAF2), 0.35),
+                        (C(0xFFDDF3F8), 1.0)),
+                    LcdGlass = Grad(
+                        (C(0xFFB0DCE7), 0.0),
+                        (C(0xFFD9F6FA), 0.20),
+                        (C(0xFFC3EAF1), 0.72),
+                        (C(0xFFE1F8FA), 1.0)),
+                    LcdCritGlass = Grad(
+                        (C(0xFFF2C6D2), 0.0),
+                        (C(0xFFFCE6EC), 0.22),
+                        (C(0xFFF7D7E0), 0.74),
+                        (C(0xFFFDEFF3), 1.0)),
+                    LcdCalmGlass = Grad(
+                        (C(0xFFD6E2EA), 0.0),
+                        (C(0xFFEEF4F8), 0.25),
+                        (C(0xFFE3ECF2), 1.0)),
+                    MeterWell = Grad(
+                        (C(0xFFC6D6E1), 0.0),
+                        (C(0xFFD5E3EC), 0.35),
+                        (C(0xFFDEEAF1), 1.0)),
                 };
             }
+
+            // Aetherware Studio · Dusk
             return new Theme
             {
                 Light = false,
-                Text = C(0xFFFFFFFF), TextSecondary = C(0xC5FFFFFF), TextTertiary = C(0x87FFFFFF),
-                Edge = C(0x1FFFFFFF), Divider = C(0x15FFFFFF), Hover = C(0x0FFFFFFF), Pressed = C(0x0AFFFFFF),
-                ControlFill = C(0x0FFFFFFF), ControlHover = C(0x15FFFFFF), ControlPressed = C(0x08FFFFFF),
-                ControlStroke = C(0x12FFFFFF), ControlStrokeBottom = C(0x12FFFFFF),
-                StrongStroke = C(0x8BFFFFFF), StrongFill = C(0x8BFFFFFF), OnAccent = C(0xFF000000),
-                Track = C(0x1FFFFFFF), Accent = accent,
-                Caution = C(0xFFF7C948), Critical = C(0xFFFF6B78), CautionText = C(0xFFFCE100), CriticalText = C(0xFFFF99A4),
-                Shadow = C(0xFF000000), ShadowOpacity = 0.32,
-                Fallback = C(0xFF202020), Luminosity = C(0xFF2C2C2C), Tint = C(0xFF2C2C2C),
-                LuminosityOpacity = 0.92, TintOpacity = 0.32, Grain = 0.010,
+                Text = C(0xFFE2EAF0),
+                TextSecondary = C(0xFFB0BCC7),
+                TextTertiary = C(0xFF8392A0),
+                Edge = C(0xFF52616E),
+                Divider = C(0xFF33404B),
+                Hover = C(0x2238C4D8),
+                TitleSeam = C(0xFF1B2229),
+                TitleHighlight = C(0x22FFFFFF),
+                HoverBorder = C(0xFF4CC7DA),
+                FocusBorder = C(0xFF6FD6E6),
+                ControlStroke = C(0xFF596876),
+                ControlStrokeBottom = C(0xFF43505C),
+                StrongStroke = C(0xFF7F8E9C),
+                Cyan = C(0xFF40E8F6),
+                Accent = C(0xFF5AD4E6),
+                Caution = C(0xFFF4BC38),
+                Critical = C(0xFFFF6B86),
+                CautionText = C(0xFFF7CE5B),
+                CriticalText = C(0xFFFF8DA1),
+                LcdText = C(0xFF82EAFA),
+                LcdCritText = C(0xFFFF9EB0),
+                LcdWellEdge = C(0xFF163840),
+                LedOff = C(0xFF21353C),
+                PaceTick = C(0xFFDDE7EF),
+                Shadow = C(0xFF000000),
+                ShadowOpacity = 0.36,
+                Fallback = C(0xFF232B33),
+                Luminosity = C(0xFF263039),
+                Tint = C(0xFF29343E),
+                LuminosityOpacity = 0.92,
+                TintOpacity = 0.38,
+                Grain = 0.009,
+
+                Faceplate = Grad(
+                    (C(0xEC313C47), 0.0),
+                    (C(0xEA28323B), 0.42),
+                    (C(0xEE212931), 1.0)),
+                TitleBar = Grad(
+                    (C(0xFF3D4956), 0.0),
+                    (C(0xFF343F4A), 0.45),
+                    (C(0xFF2B353E), 1.0)),
+                RaisedRim = Grad(
+                    (C(0x36FFFFFF), 0.0),
+                    (C(0x12FFFFFF), 0.38),
+                    (C(0x42000000), 1.0)),
+                RecessRim = Grad(
+                    (C(0xFF12181E), 0.0),
+                    (C(0xFF2A3540), 0.50),
+                    (C(0xFF435260), 1.0)),
+                BayFill = Grad(
+                    (C(0xFF1D242B), 0.0),
+                    (C(0xFF232C35), 0.16),
+                    (C(0xFF202830), 1.0)),
+                SubWellFill = Grad(
+                    (C(0xFF192026), 0.0),
+                    (C(0xFF1E262E), 0.25),
+                    (C(0xFF1B232A), 1.0)),
+                MetalFace = Grad(
+                    (C(0xFF3F4C58), 0.0),
+                    (C(0xFF36414C), 0.42),
+                    (C(0xFF2C3640), 0.76),
+                    (C(0xFF323D47), 1.0)),
+                MetalHover = Grad(
+                    (C(0xFF465764), 0.0),
+                    (C(0xFF384B57), 0.45),
+                    (C(0xFF2E3F4A), 1.0)),
+                MetalPressed = Grad(
+                    (C(0xFF1D3139), 0.0),
+                    (C(0xFF233B44), 0.45),
+                    (C(0xFF29434D), 1.0)),
+                LcdGlass = Grad(
+                    (C(0xFF122C32), 0.0),
+                    (C(0xFF183A41), 0.22),
+                    (C(0xFF112C31), 0.74),
+                    (C(0xFF15363C), 1.0)),
+                LcdCritGlass = Grad(
+                    (C(0xFF3B1A24), 0.0),
+                    (C(0xFF47202C), 0.24),
+                    (C(0xFF361822), 1.0)),
+                LcdCalmGlass = Grad(
+                    (C(0xFF222B33), 0.0),
+                    (C(0xFF27323B), 0.30),
+                    (C(0xFF212A32), 1.0)),
+                MeterWell = Grad(
+                    (C(0xFF141B21), 0.0),
+                    (C(0xFF182128), 0.45),
+                    (C(0xFF1B252D), 1.0)),
             };
         }
 
-        /// <summary>A meter's fill: the accent while calm, amber or red when it is not.</summary>
+        /// <summary>A meter's fill: Aetherware cyan while calm, studio amber or signal rose when not.</summary>
         public Color ForState(string state)
         {
             if (state == "full" || state == "high") return Critical;
             if (state == "ahead") return Caution;
-            return Accent;
+            return Cyan;
+        }
+
+        /// <summary>Restrained Aetherware pastel inlay per provider or model pool.</summary>
+        public Color Inlay(string key)
+        {
+            var k = (key ?? "").ToLowerInvariant();
+            if (k.Contains("claude & gpt") || k.Contains("lilac")) return Light ? C(0xFFA295DC) : C(0xFFB0A4E8);
+            if (k.Contains("antigrav") || k.Contains("gemini")) return Cyan;
+            if (k.Contains("claude") || k.Contains("anthropic")) return Light ? C(0xFFDD9076) : C(0xFFE79E86);
+            if (k.Contains("codex") || k.Contains("openai")) return Light ? C(0xFF73BC97) : C(0xFF82CCA6);
+            if (k.Contains("grok")) return Light ? C(0xFF6CB3D6) : C(0xFF7BC0E3);
+            if (k.Contains("openrouter")) return Light ? C(0xFFCCB048) : C(0xFFD9BE59);
+            if (k.Contains("runpod")) return Light ? C(0xFFB27AD6) : C(0xFFC793E6);
+            return Cyan;
         }
 
         public static Color WithAlpha(Color color, double alpha) =>
@@ -108,41 +278,16 @@ namespace FleetPanel
         private static Color C(uint argb) =>
             Color.FromArgb((byte)(argb >> 24), (byte)(argb >> 16), (byte)(argb >> 8), (byte)argb);
 
-        /// <summary>The Windows accent, unless it is warm enough to read as a warning.</summary>
-        private static Color? SystemAccent(bool light)
+        private static LinearGradientBrush Grad(params (Color Color, double Offset)[] stops)
         {
-            try
+            var brush = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
+            foreach (var stop in stops)
             {
-                using (var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\Accent"))
-                {
-                    if (!(key?.GetValue("AccentPalette") is byte[] palette) || palette.Length < 24)
-                    {
-                        return null;
-                    }
-                    // The palette runs light to dark: light surfaces take Dark 1, dark ones Light 2,
-                    // the shades WinUI's AccentFillColorDefault uses.
-                    var i = light ? 16 : 4;
-                    var color = Color.FromRgb(palette[i], palette[i + 1], palette[i + 2]);
-                    return IsWarm(color) ? (Color?)null : color;
-                }
+                brush.GradientStops.Add(new GradientStop(stop.Color, stop.Offset));
             }
-            catch (Exception)
-            {
-                return null;
-            }
+            brush.Freeze();
+            return brush;
         }
 
-        private static bool IsWarm(Color c)
-        {
-            double r = c.R / 255.0, g = c.G / 255.0, b = c.B / 255.0;
-            double max = Math.Max(r, Math.Max(g, b)), min = Math.Min(r, Math.Min(g, b));
-            if (max <= 0 || (max - min) / max <= 0.25) return false;
-            double hue;
-            if (max == r) hue = 60 * (((g - b) / (max - min)) % 6);
-            else if (max == g) hue = 60 * ((b - r) / (max - min) + 2);
-            else hue = 60 * ((r - g) / (max - min) + 4);
-            if (hue < 0) hue += 360;
-            return hue < 45 || hue > 330;
-        }
     }
 }

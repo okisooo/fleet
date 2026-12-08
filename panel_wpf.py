@@ -17,6 +17,7 @@ import time
 from pathlib import Path
 from xml.sax.saxutils import escape
 
+from panel_model import inert_metric, looks_like_money, zero_money
 
 WPF = (
     Path(os.environ.get("SystemRoot", r"C:\Windows"))
@@ -593,39 +594,9 @@ def _short_label(value):
     return SHORT_LABELS.get(raw, raw.lower())
 
 
-def _looks_like_money(extra):
-    text = str(extra or "").strip()
-    if not text:
-        return False
-    if text[0] in "$¥€£":
-        return True
-    upper = text.upper()
-    return upper.endswith((" USD", " CNY", " EUR", " GBP"))
-
-
-def _is_zero_money_metric(metric):
-    """Hide zero-dollar facts, but never hide an actual zero-percent quota."""
-    if metric.get("pct") is not None:
-        return False
-    extra = str(metric.get("extra") or "").strip()
-    if not _looks_like_money(extra):
-        return False
-    numeric = re.sub(r"[^0-9.+-]", "", extra.replace(",", ""))
-    try:
-        return float(numeric) == 0
-    except ValueError:
-        return False
-
-
-def _is_inert_metric(metric):
-    """Drop facts that only say a disabled optional feature is off."""
-    if metric.get("pct") is not None:
-        return False
-    return str(metric.get("extra") or "").strip().casefold() in {
-        "off",
-        "disabled",
-        "inactive",
-    }
+def _shown_metrics(metrics):
+    return [metric for metric in metrics
+            if not inert_metric(metric) and not zero_money(metric, honor_keep_zero=False)]
 
 
 def _partition_agents(data):
@@ -634,14 +605,9 @@ def _partition_agents(data):
     inactive = []
     for agent in data:
         copied = dict(agent)
-        inert = [
-            metric for metric in (agent.get("metrics") or [])
-            if _is_inert_metric(metric)
-        ]
-        copied["metrics"] = [
-            metric for metric in (agent.get("metrics") or [])
-            if not _is_zero_money_metric(metric) and not _is_inert_metric(metric)
-        ]
+        metrics = agent.get("metrics") or []
+        inert = [metric for metric in metrics if inert_metric(metric)]
+        copied["metrics"] = _shown_metrics(metrics)
         if (
             copied["metrics"]
             and copied.get("configured") is not False
@@ -736,7 +702,7 @@ def _metric_row(
     fill_color = theme[f"meter_{_sevkey(pct)}"]
     # Only currency extras replace the percentage. Count extras like 310/4000 cr
     # remain percentage-first so the usage visual stays comparable.
-    money = bool(extra and _looks_like_money(extra))
+    money = bool(extra and looks_like_money(extra))
     value = _x(extra) if money else f"{pct:.0f}%"
     value_color = fill_color if _sevkey(pct) == "r" else theme["fg"]
     # A currency amount needs the reset column's width; a percentage never does.
@@ -868,11 +834,7 @@ def _card(agent, theme, last=False):
     name = "Antigravity" if raw_name == "Antigrav" else raw_name
     mark = PROVIDER_MARKS.get(raw_name) or _mark_for(name)
 
-    metrics = [
-        _display_metric(metric, name)
-        for metric in (agent.get("metrics") or [])
-        if not _is_zero_money_metric(metric) and not _is_inert_metric(metric)
-    ]
+    metrics = [_display_metric(metric, name) for metric in _shown_metrics(agent.get("metrics") or [])]
     # Antigravity owns four independent quota windows.  "Compact" may reduce
     # other API providers to a headline, but it must never hide these four facts.
     if agent.get("compact") and name != "Antigravity" and metrics:

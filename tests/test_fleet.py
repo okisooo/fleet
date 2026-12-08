@@ -408,21 +408,54 @@ class AntigravitySummaryTests(unittest.TestCase):
 
         self.assertEqual([(m["group"], m["window"], round(m["pct"])) for m in metrics],
                          [("Gemini", "weekly", 1), ("Gemini", "5h", 20), ("Claude & GPT", "weekly", 0),
-                          ("Gemini 4 Argon", "weekly", 25)])
+                          ("Claude & GPT", "5h", 100), ("Gemini 4 Argon", "weekly", 25)])
         # Labels stay what older readings used, so cached data and T3 keep working.
         self.assertEqual([m["label"] for m in metrics][:3], ["Weekly", "Session", "Claude Wk"])
+
+    def test_a_used_up_bucket_shows_as_empty_with_its_reset(self):
+        """Protobuf JSON drops a zero fraction: a used-up Gemini quota must not vanish."""
+        summary = {"response": {"groups": [{"displayName": "Gemini Models", "buckets": [
+            {"bucketId": "gemini-weekly", "window": "weekly", "resetTime": "2026-12-08T09:00:00Z"},
+            {"bucketId": "gemini-5h", "window": "5h", "remainingAmount": "12", "resetTime": "2026-12-05T09:00:00Z"},
+            {"bucketId": "gemini-daily", "window": "daily"}]}]}}
+        metrics = fleet._agy_parse_summary(summary)
+        self.assertEqual([(m["group"], m["window"], m["pct"], m["resets"]) for m in metrics],
+                         [("Gemini", "weekly", 100.0, "2026-12-08T09:00:00Z")])
+
+    def test_gemini_comes_from_the_per_model_report_when_the_summary_drops_it(self):
+        summary_only = [m for m in fleet._agy_parse_summary(self.SUMMARY) if m["group"] != "Gemini"]
+        models = {"buckets": [
+            {"modelId": "claude-opus-5-5-high", "remainingFraction": 1, "resetTime": "2026-12-05T00:04:27Z"},
+            {"modelId": "gemini-3-flash", "remainingFraction": 0.339, "resetTime": "2026-12-04T22:47:25Z"},
+            {"modelId": "gemini-2.5-flash", "remainingFraction": 0.5, "resetTime": "2026-12-04T23:00:00Z"},
+            {"modelId": "tab_flash_lite_preview", "remainingFraction": 1}]}
+        metrics = fleet._agy_model_quota(models, summary_only)
+        gemini = metrics[0]
+        self.assertEqual((gemini["group"], gemini["label"], round(gemini["pct"], 1), gemini["resets"]),
+                         ("Gemini", "Quota", 66.1, "2026-12-04T22:47:25Z"))
+        self.assertEqual(metrics[1:], summary_only)
+        # A summary that still has Gemini is left alone.
+        full = fleet._agy_parse_summary(self.SUMMARY)
+        self.assertIs(fleet._agy_model_quota(models, full), full)
+
+    def test_the_closed_card_shows_gemini_alone_and_keeps_the_rest_in_the_details(self):
+        metrics = fleet._agy_parse_summary(self.SUMMARY)
+        model = panel_model.build([{"agent": "Antigrav", "err": "", "metrics": metrics}], 1000.0, now=1000.0)
+        provider = model["providers"][0]
+        self.assertEqual([g["title"] for g in provider["groups"]], ["Gemini"])
+        self.assertEqual([g["title"] for g in provider["all_groups"]], ["Gemini", "Claude & GPT", "Gemini 4 Argon"])
 
     def test_the_flyout_groups_rows_the_way_antigravity_does(self):
         metrics = fleet._agy_parse_summary(self.SUMMARY)
         model = panel_model.build([{"agent": "Antigrav", "err": "", "metrics": metrics}], 1000.0, now=1000.0)
 
-        groups = model["providers"][0]["groups"]
+        groups = model["providers"][0]["all_groups"]
         self.assertEqual([(g["title"], [row["label"] for row in g["rows"]]) for g in groups],
-                         [("Gemini", ["Weekly limit", "5-hour limit"]), ("Claude & GPT", ["Weekly limit"]),
+                         [("Gemini", ["Weekly limit", "5-hour limit"]), ("Claude & GPT", ["Weekly limit", "5-hour limit"]),
                           ("Gemini 4 Argon", ["Weekly limit"])])
-        self.assertEqual([m["short"] for m in model["providers"][0]["meters"]], ["Gemini", "Claude & GPT", "Gemini 4 Argon"])
+        self.assertEqual([m["short"] for m in model["providers"][0]["meters"]], ["Gemini"])
 
-    def test_the_cloud_is_asked_as_the_installed_antigravity_version(self):
+    def test_the_cloud_is_asked_as_the_installed_antigravity_hub_client(self):
         fleet._agy_user_agent.cache_clear()
         try:
             with tempfile.TemporaryDirectory() as temp, mock.patch.dict(fleet.os.environ, {"LOCALAPPDATA": temp}):
@@ -430,10 +463,10 @@ class AntigravitySummaryTests(unittest.TestCase):
                 exe.parent.mkdir(parents=True)
                 exe.write_bytes(b"")
                 with mock.patch.object(fleet, "_exe_version", return_value="2.25.0"):
-                    self.assertTrue(fleet._agy_user_agent().startswith("antigravity/2.25.0 windows/amd64 Fleet"))
+                    self.assertTrue(fleet._agy_user_agent().startswith("antigravity/hub/2.25.0 (aidev_client;"))
                 fleet._agy_user_agent.cache_clear()
                 with mock.patch.object(fleet, "_exe_version", return_value=None):
-                    self.assertIn(f"antigravity/{fleet.AGY_FALLBACK_VERSION} ", fleet._agy_user_agent())
+                    self.assertIn(f"antigravity/hub/{fleet.AGY_FALLBACK_VERSION} ", fleet._agy_user_agent())
         finally:
             fleet._agy_user_agent.cache_clear()
 
@@ -928,6 +961,7 @@ class AntigravityRefreshTests(unittest.TestCase):
                 "bucketId": "gemini-weekly", "remainingFraction": 0.25,
                 "resetTime": "2026-08-02T00:00:00Z",
             }]}]}),
+            (200, {"buckets": []}),  # the per-model report, asked when no Gemini group is listed
         ])
         with mock.patch.object(fleet, "_agy_ls_endpoint", return_value=None), mock.patch.object(
             fleet, "_agy_token", return_value="old-access"
@@ -1023,7 +1057,7 @@ class ProviderEnablementTests(unittest.TestCase):
             apikeys,
             "_get_registry_env",
             side_effect=lambda name: "registry-key" if name == "OPENROUTER_API_KEY" else None,
-        ):
+        ), mock.patch.object(apikeys.api_credentials, "read", return_value=None):
             specs = apikeys.enabled_specs({})
 
         self.assertEqual([spec["id"] for spec in specs], ["openrouter"])
@@ -1475,14 +1509,13 @@ class UsageResetTests(unittest.TestCase):
             {"id": "d", "resets_left": 5, "ends_at": iso(now - 60)},
         ]}}
         metric = fleet._claude_resets_metric(payload, now=now)
-        self.assertEqual(metric["extra"], f"3 · next expires {fleet._day(now + 3 * 86400)}")
-        self.assertEqual(metric["tokens"], [{"expires": now + 3 * 86400, "count": 2},
-                                            {"expires": now + 9 * 86400, "count": 1}])
+        # Untyped grants that name nothing they clear are full resets, as Claude Code groups them.
+        self.assertEqual(metric["extra"], f"3 full · until {fleet._day(now + 3 * 86400)}")
+        self.assertEqual(metric["tokens"], [{"expires": now + 3 * 86400, "count": 2, "kind": "Full reset"},
+                                            {"expires": now + 9 * 86400, "count": 1, "kind": "Full reset"}])
 
-    def test_claude_without_resets_has_no_row(self):
+    def test_claude_without_the_resets_block_has_no_row(self):
         self.assertIsNone(fleet._claude_resets_metric({"cedar_ember": None, "juniper_tide": None}))
-        self.assertIsNone(fleet._claude_resets_metric(
-            {"cedar_ember": {"eligible": False, "ineligible_reason": "surface", "grants": []}}))
 
     def test_claude_weekly_five_hour_reset(self):
         now = 1_800_000_000
@@ -1492,6 +1525,48 @@ class UsageResetTests(unittest.TestCase):
         self.assertEqual(fleet._claude_resets_metric(
             {"juniper_tide": {"eligible": True, "available": False, "next_available_at": back}}, now=now)["extra"],
             f"5-hour back {fleet._day(now + 2 * 86400)}")
+
+
+class ClaudeResetLineTests(unittest.TestCase):
+    """With the resets block present, Claude always shows a line."""
+    NOW = 1_800_000_000
+
+    def test_grants_read_by_kind_like_claude_code(self):
+        # The shapes Claude returned on 2026-12-09: a used weekly grant, a weekly
+        # reset usable now, and a full grant that gives back weekly usage (Fable).
+        week, fable = self.NOW + 7 * 86400, self.NOW + 90 * 86400
+        iso = lambda ts: datetime.fromtimestamp(ts, timezone.utc).isoformat()
+        metric = fleet._claude_resets_metric({"cedar_ember": {"eligible": True, "grants": [
+            {"type": "weekly", "resets_left": 0, "ends_at": iso(self.NOW + 86400), "usable_now": False},
+            {"type": "weekly", "resets_left": 1, "ends_at": iso(week), "usable_now": True,
+             "clears": ["seven_day", "seven_day_overage_included"]},
+            {"type": "full", "resets_left": 1, "ends_at": iso(fable), "usable_now": True, "gives_back_weekly": True},
+        ]}}, now=self.NOW)
+        self.assertEqual(metric["extra"], "1 weekly · 1 Fable · usable now")
+        self.assertEqual((metric["count"], metric["usable"], metric["resets"]), (2, 2, week))
+        self.assertEqual([t["kind"] for t in metric["tokens"]], ["Weekly reset", "Fable reset"])
+        model = panel_model.build([{"agent": "Claude", "plan": "max", "err": "", "metrics": [metric]}],
+                                  self.NOW, now=self.NOW)
+        self.assertEqual([t.get("kind") for t in model["tokens"][0]["tokens"]], ["Weekly reset", "Fable reset"])
+        self.assertEqual([line["labels"] for line in model["resets"] if line["kind"] == "expiry"],
+                         [["Weekly reset expires"], ["Fable reset expires"]])
+
+    def test_claude_code_user_agent_carries_the_installed_version(self):
+        with mock.patch.object(fleet, "_claude_cli", return_value="claude.exe"),                 mock.patch.object(fleet, "_exe_version", return_value="2.1.336"):
+            self.assertEqual(fleet._claude_usage_agent(), "claude-cli/2.1.336 (external, cli)")
+        with mock.patch.object(fleet, "_claude_cli", return_value=None):
+            self.assertEqual(fleet._claude_usage_agent(), fleet.FLEET_UA)
+
+    def test_ineligible_or_empty_says_none_with_the_reason(self):
+        metric = fleet._claude_resets_metric({"cedar_ember": {"eligible": False, "ineligible_reason": "plan_not_eligible", "grants": []}}, now=self.NOW)
+        self.assertEqual(metric["extra"], "No resets available · plan not eligible")
+        self.assertEqual(fleet._claude_resets_metric({"cedar_ember": {"grants": []}}, now=self.NOW)["extra"], "No resets available")
+
+    def test_cooldown_says_when_it_is_available_again(self):
+        back = self.NOW + 3600
+        iso = datetime.fromtimestamp(back, timezone.utc).isoformat()
+        metric = fleet._claude_resets_metric({"cedar_ember": {"eligible": True, "grants": [], "cooldown_until": iso}}, now=self.NOW)
+        self.assertEqual(metric["extra"], f"Available again {fleet._when(back)}")
 
 
 class PanelDismissalTests(unittest.TestCase):

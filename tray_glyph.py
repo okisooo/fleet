@@ -1,11 +1,9 @@
 """The tray icon and tooltip: a live meter, drawn pixel-exact at the taskbar's size.
 
 The notification area shows a 16 px icon at 100% scaling (20, 24, 32 px at
-125, 150, 200%). Letting Windows shrink a big bitmap blurs it, so every frame
-is drawn at its own size on whole pixels. The glyph follows the taskbar's own
-theme (white on a dark taskbar, near-black on a light one) and uses colour only
-for state: amber when a limit runs ahead of its window or passes 80%, red near
-the cap. It never animates; it changes only when the numbers do.
+125, 150, 200%). Each frame is drawn at its own size. The legacy styles follow
+the taskbar's theme. The Aetherware styles use a pale metal case and draw the
+recess, indicators, and numerals directly on the target pixel grid.
 """
 from __future__ import annotations
 
@@ -19,6 +17,27 @@ FRAME_SIZES = (16, 20, 24, 32, 40, 48)
 PALETTE = {
     False: {"fg": (255, 255, 255), "warn": (252, 225, 0), "high": (255, 153, 164), "ink": (24, 24, 24)},
     True: {"fg": (26, 26, 26), "warn": (157, 93, 0), "high": (196, 43, 28), "ink": (255, 255, 255)},
+}
+XO_STYLES = ("xo-lcd", "xo-meter")
+XO_TONES = {
+    # Glass, dark LCD ink, and lit meter segments.
+    "calm": ("#c4ecf2", "#145667", "#38c4d8"),
+    "warn": ("#fae7b2", "#68431f", "#f3bc64"),
+    "high": ("#f2cbd5", "#792f4c", "#ed8da8"),
+    "stale": ("#d8e4eb", "#455a68", "#9aafbe"),
+    "empty": ("#e3ebf0", "#607582", "#9aafbe"),
+}
+LCD_DIGITS = {
+    "0": ("111", "101", "101", "101", "111"),
+    "1": ("01", "11", "01", "01", "01"),
+    "2": ("111", "001", "111", "100", "111"),
+    "3": ("111", "001", "111", "001", "111"),
+    "4": ("101", "101", "111", "001", "001"),
+    "5": ("111", "100", "111", "001", "111"),
+    "6": ("111", "100", "111", "101", "111"),
+    "7": ("111", "001", "010", "010", "010"),
+    "8": ("111", "101", "111", "101", "111"),
+    "9": ("111", "101", "111", "001", "111"),
 }
 
 
@@ -65,7 +84,7 @@ def _pressure(provider):
 def spec(model, current):
     """What the icon shows: the provider whose limits press hardest right now."""
     rings = [p for p in (model or {}).get("providers") or [] if p.get("kind") == "rings" and p.get("rings")]
-    style = current.get("tray_icon", "bars")
+    style = current.get("tray_icon", "xo-meter")
     if not rings:
         return {"style": style, "empty": True}
     provider = max(rings, key=_pressure)
@@ -86,6 +105,8 @@ def spec(model, current):
 
 def draw(glyph, size, light=False):
     """One frame of the icon, `size` pixels square, RGBA."""
+    if glyph["style"] in XO_STYLES:
+        return _draw_xo(glyph, size, light)
     colors = PALETTE[bool(light)]
     big = size * SS
     img = Image.new("RGBA", (big, big), (0, 0, 0, 0))
@@ -146,6 +167,76 @@ def draw(glyph, size, light=False):
     return frame
 
 
+def _draw_xo(glyph, size, light):
+    frame = Image.new("RGBA", (size, size))
+    d = ImageDraw.Draw(frame)
+    lcd = glyph["style"] == "xo-lcd"
+    empty = glyph.get("empty")
+    stale = glyph.get("stale") and not empty
+    state = "empty" if empty else "stale" if stale else glyph.get("tone", "calm")
+    glass, ink, led = XO_TONES[state]
+    value = max(0.0, min(100.0, glyph.get("value") or 0))
+    rim = "#526876" if light else "#9eb0be"
+    y = max(1, round(size * (2 if lcd else 1) / 16))
+    bottom = size - 1 - y
+    radius = max(2, size // 5)
+    d.rounded_rectangle((0, y, size - 1, bottom), radius, fill="#e7eff4", outline=rim)
+    d.line((radius, y + 1, size - 1 - radius, y + 1), fill="#fdfeff")
+    d.line((radius, bottom - 1, size - 1 - radius, bottom - 1), fill="#acb8c2")
+
+    x = max(1, size // 16)
+    top = y + x + 1
+    floor = bottom - x - 1
+    right = size - 1 - x
+    d.rounded_rectangle((x, top, right, floor), max(2, radius - 1),
+                        fill=glass if lcd else "#173740", outline="#6e8b99")
+    if lcd:
+        if empty:
+            middle = (top + floor) // 2
+            d.line((size // 2 - 2, middle, size // 2 + 1, middle), fill=ink, width=x)
+        else:
+            _draw_lcd_digits(d, str(round(value)), size, x, top, floor, ink)
+    else:
+        _draw_meter_segments(d, value, x + 1, right - 1, top + 2, floor - 2, led, empty)
+    if stale:
+        # The two short marks distinguish cached readings without relying on colour.
+        for dx in (-2, 1):
+            d.line((size // 2 + dx, bottom - 1, size // 2 + dx + 1, bottom - 1), fill="#455a68")
+    return frame
+
+
+def _draw_lcd_digits(d, value, size, inset, top, floor, ink):
+    digits = [LCD_DIGITS[c] for c in value]
+    width = sum(len(digit[0]) for digit in digits) + len(digits) - 1
+    # Fit "100" at a consistent weight across readings on each taskbar.
+    scale_x = max(1, (size - 2 * inset - 2) // 10)
+    scale_y = max(1, (floor - top - 1) // 5)
+    x = (size - width * scale_x) // 2
+    y = top + (floor - top + 1 - 5 * scale_y) // 2
+    for digit in digits:
+        for row, pixels in enumerate(digit):
+            for col, pixel in enumerate(pixels):
+                if pixel == "1":
+                    left, upper = x + col * scale_x, y + row * scale_y
+                    d.rectangle((left, upper, left + scale_x - 1, upper + scale_y - 1), fill=ink)
+        x += (len(digit[0]) + 1) * scale_x
+
+
+def _draw_meter_segments(d, value, left, right, top, bottom, led, empty):
+    span = right - left + 1
+    if empty:
+        middle = (top + bottom) // 2
+        d.line((left + span // 3, middle, right - span // 3, middle), fill="#9aafbe")
+        return
+    count = max(1, (span + 1) // 3)
+    lit = count if value == 100 else min(count - 1, max(int(value > 0), round(count * value / 100)))
+    width = (span + 1) // count - 1
+    left += (span - (count * (width + 1) - 1)) // 2
+    for i in range(count):
+        start = left + i * (width + 1)
+        d.rectangle((start, top, start + width - 1, bottom), fill=led if i < lit else "#385661")
+
+
 def write_ico(glyph, path, light=False, sizes=FRAME_SIZES):
     """An .ico with every frame drawn at its own size; returns the path."""
     frames = [draw(glyph, size, light) for size in sorted(set(sizes))]
@@ -176,11 +267,19 @@ def tooltip(model, current):
     left = current.get("units") == "left"
     lines = []
     for provider in (model or {}).get("providers") or []:
+        gpu = provider.get("gpu") or {}
+        if gpu.get("alert") == "running" and not gpu.get("stale"):
+            pod = next(p for p in gpu.get("pods") or [] if p.get("running"))
+            more = f" +{gpu['running'] - 1}" if gpu.get("running", 0) > 1 else ""
+            burn = f" · ${gpu['spend_hr']:,.2f}/h" if gpu.get("spend_hr") is not None else ""
+            lines.append(f"{provider['name']}  {pod.get('gpu')}{more} on{burn}")
+            continue
         if provider.get("kind") == "rings" and provider.get("rings"):
             parts = [f"{(100 - r['pct']) if left else r['pct']:.0f}% {r['label'].lower()}" for r in reversed(provider["rings"])]
             lines.append(f"{provider['name']}  " + " · ".join(parts) + (" left" if left else ""))
         elif provider.get("balance"):
-            lines.append(f"{provider['name']}  {provider['balance']['value']}")
+            low = " low" if gpu.get("alert") == "low" else ""
+            lines.append(f"{provider['name']}  {provider['balance']['value']}{low}")
     for item in (model or {}).get("inactive") or []:
         lines.append(f"{item['name']}  {item['label'].lower()}")
     text = "\n".join(lines) or "Fleet"

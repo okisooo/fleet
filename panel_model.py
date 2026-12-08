@@ -17,6 +17,7 @@ figures that need a sentence of explanation.
 """
 from __future__ import annotations
 
+import calendar
 import re
 import sys
 import time
@@ -24,6 +25,7 @@ from pathlib import Path
 
 import fleet
 import api_credentials
+import runpod
 
 SCHEMA = 6
 
@@ -99,15 +101,15 @@ def _plan(raw):
     return PLANS.get(text.casefold(), text)
 
 
-def _money(extra):
+def looks_like_money(extra):
     text = str(extra or "").strip()
     return bool(text) and (text[0] in "$¥€£" or text.upper().endswith((" USD", " EUR", " GBP", " CNY")))
 
 
-def _zero_money(metric):
-    if metric.get("keep_zero"):
+def zero_money(metric, *, honor_keep_zero=True):
+    if honor_keep_zero and metric.get("keep_zero"):
         return False
-    if metric.get("pct") is not None or not _money(metric.get("extra")):
+    if metric.get("pct") is not None or not looks_like_money(metric.get("extra")):
         return False
     digits = re.sub(r"[^0-9.+-]", "", str(metric.get("extra")).replace(",", ""))
     try:
@@ -116,7 +118,7 @@ def _zero_money(metric):
         return False
 
 
-def _inert(metric):
+def inert_metric(metric):
     return metric.get("pct") is None and str(metric.get("extra") or "").strip().casefold() in INERT
 
 
@@ -131,7 +133,7 @@ def _row(metric, label=None, window=None, scoped=False):
     extra = str(metric.get("extra") or "").strip()
     if pct is not None:
         pct = max(0.0, min(100.0, float(pct)))
-        value = extra if _money(extra) else f"{pct:.0f}%"
+        value = extra if looks_like_money(extra) else f"{pct:.0f}%"
     else:
         value = extra or "—"
     named, seconds = _window(metric.get("label"), scoped and pct is not None)
@@ -156,7 +158,8 @@ def _row(metric, label=None, window=None, scoped=False):
     # Reset tokens: how many, how many could be redeemed now, and when each expires.
     count = metric.get("count")
     if row["label"] == fleet.RESET_TOKENS and isinstance(count, int) and count > 0:
-        tokens = [{"expires": float(t["expires"]), "count": int(t.get("count") or 1)}
+        tokens = [{"expires": float(t["expires"]), "count": int(t.get("count") or 1),
+                   **({"kind": t["kind"][:24]} if isinstance(t.get("kind"), str) and t["kind"] else {})}
                   for t in metric.get("tokens") or []
                   if isinstance(t, dict) and isinstance(t.get("expires"), (int, float))]
         usable = metric.get("usable")
@@ -312,8 +315,8 @@ def _meter_label(label):
 def _meters(groups):
     """The limits a closed section shows, shortest window first.
 
-    A model family (Antigravity's Gemini, Claude) shows its busiest window under
-    the family's name. Otherwise the all-model limits, at most two; a scoped one
+    A model family (Antigravity's Gemini, Claude) shows its weekly limit under
+    the family's name, else its busiest window. Otherwise the all-model limits, at most two; a scoped one
     (Claude's "Fable weekly") joins only while it is the fullest of all.
     """
     titled = [g for g in groups if g.get("title")]
@@ -322,7 +325,8 @@ def _meters(groups):
         for group in titled:
             timed = [r for r in group["rows"] if r.get("pct") is not None]
             if timed:
-                row = max(timed, key=lambda r: (r["pct"], -(r.get("window") or 0)))
+                weekly = [r for r in timed if r["label"] == "Weekly limit"]
+                row = max(weekly or timed, key=lambda r: (r["pct"], -(r.get("window") or 0)))
                 out.append(dict(row, short=group["title"]))
         return out
     rows = [r for g in groups for r in g["rows"]
@@ -341,8 +345,12 @@ def _meters(groups):
     return [dict(r, short=_meter_label(r["label"])) for r in chosen]
 
 
-def _expiring(count):
-    """'1 reset token expires', '2 reset tokens expire'."""
+def _expiring(count, kind=""):
+    """'1 reset token expires', '2 reset tokens expire'; with a kind,
+    'Fable reset expires', '2 weekly resets expire'."""
+    if kind:
+        noun = kind if kind.startswith("Fable") else kind[:1].lower() + kind[1:]
+        return f"{kind} expires" if count == 1 else f"{count} {noun}s expire"
     if count == 1:
         return "1 reset token expires"
     return f"{count} reset tokens expire" if count else "Reset tokens expire"
@@ -354,14 +362,14 @@ def _token_lines(provider, row, now):
     for token in row.get("tokens") or []:
         if token["expires"] <= now:
             continue
-        key = round(token["expires"] / 60)
+        key = (round(token["expires"] / 60), token.get("kind") or "")
         line = lines.setdefault(key, {"id": provider["id"], "name": provider["name"], "icon": provider["icon"],
                                       "mark": provider["mark"], "kind": "expiry", "labels": [],
                                       "at": token["expires"], "state": "calm", "value": row.get("value"),
                                       "count": 0})
         line["count"] += token["count"]
-    for line in lines.values():
-        line["labels"] = [_expiring(line["count"])]
+    for (_, kind), line in lines.items():
+        line["labels"] = [_expiring(line["count"], kind)]
     return list(lines.values())
 
 
@@ -596,7 +604,11 @@ def _glance(groups):
     if blocked:
         binding = min(blockers, key=until)
     else:
-        binding = max(open_rows, key=lambda p: (p[1]["pct"], p[1].get("window") or 0, -until(p)))
+        # The bar is the weekly limit wherever there is one, as every provider
+        # shows it; the 5-hour window is in the open section (and an alert when
+        # it nearly runs out).
+        weekly = [pair for pair in open_rows if pair[1]["label"] == "Weekly limit"]
+        binding = max(weekly or open_rows, key=lambda p: (p[1]["pct"], p[1].get("window") or 0, -until(p)))
     # A run-out says more than "almost used up": it says when.
     running = [pair for pair in timed if pair[1].get("runout_at") and pair[1]["state"] != "full"]
     soonest = None if blocked or not running else min(running, key=lambda p: p[1]["runout_at"])
@@ -681,6 +693,15 @@ def _inactive(agent):
     reason = str(agent.get("err") or agent.get("_inert") or "not active").strip()
     if agent.get("api_id") in api_credentials.TARGETS:
         label, tooltip, action = reason[:1].upper() + reason[1:], reason, "api-settings"
+    elif agent.get("api_id") == "runpod":
+        label = reason[:1].upper() + reason[1:]
+        tooltip = {
+            "waiting for key": "Fleet reads the RunPod API key from " + str(runpod.key_path())
+            + " (or RUNPOD_API_KEY). It appears there once XO's server has a working key.",
+            "key rejected": "RunPod answered 401 Unauthorized: the key in " + str(runpod.key_path())
+            + " is not valid. Replace it with a working key; Fleet picks it up on the next poll.",
+        }.get(reason, "RunPod: " + reason)
+        action = None
     elif _needs_sign_in(agent):
         label, tooltip, action = (
             "Signed out",
@@ -712,6 +733,65 @@ def _inactive(agent):
             "tooltip": tooltip, "action": action}
 
 
+# Monthly API allowance that comes with each Claude plan, the plan's own price:
+# Max 20x ($200) includes $200 of API usage, and so on.
+CLAUDE_API_GRANTS = {"max 20x": 200, "max 5x": 100, "max": 100, "pro": 20}
+
+
+def _money_value(text):
+    try:
+        return float(str(text or "").replace("$", "").replace(",", "").strip())
+    except ValueError:
+        return None
+
+
+def _claude_api_credits(metrics, plan, now):
+    """Turn the Claude API organization's month of spend into a dollar meter.
+
+    Anthropic reports spend only, never a balance, so the allowance is the one
+    that comes with the Claude plan. Spend is reported per UTC calendar month,
+    so the meter resets on the 1st at 00:00 UTC.
+    """
+    grant = CLAUDE_API_GRANTS.get(str(plan or "").strip().casefold())
+    month = next((m for m in metrics if m.get("label") == "This month"), None)
+    spent = _money_value(month.get("extra")) if month else None
+    if not grant or spent is None:
+        return metrics
+    today = next((m for m in metrics if str(m.get("label", "")).startswith("Today")), None)
+    start = time.gmtime(now)
+    begin = calendar.timegm((start.tm_year, start.tm_mon, 1, 0, 0, 0))
+    year, mon = (start.tm_year + 1, 1) if start.tm_mon == 12 else (start.tm_year, start.tm_mon + 1)
+    end = calendar.timegm((year, mon, 1, 0, 0, 0))
+    used = min(max(spent, 0.0), grant)
+    credits = {"label": fleet.API_CREDITS, "pct": round(used / grant * 100, 1), "resets": end,
+               "extra": f"${grant - used:,.2f} of ${grant:,.0f} left", "window_seconds": end - begin,
+               "amount": round(used, 2), "amount_total": float(grant), "since": float(begin)}
+    spent_today = _money_value(today.get("extra")) if today else None
+    if spent_today is not None:
+        credits["today"] = spent_today
+    return [credits] + [m for m in metrics if m is not month and m is not today]
+
+
+def _gpu(info, fresh):
+    """RunPod's balance, burn and pods for the panel; only the fields it draws.
+
+    `alert` is the line the closed row shows: a running GPU, since that is the
+    money leak, else a low balance. A cached reading never claims a GPU is
+    running now; it says when it was last seen.
+    """
+    if not isinstance(info, dict):
+        return None
+    pods = [{key: pod.get(key) for key in ("name", "gpu", "count", "cost_hr", "running", "status", "uptime")}
+            for pod in info.get("pods") or [] if isinstance(pod, dict)]
+    running = [pod for pod in pods if pod.get("running")]
+    out = {key: info.get(key) for key in ("balance", "spend_hr", "hours_left", "low", "today", "month")}
+    out["pods"] = pods
+    out["running"] = len(running)
+    out["alert"] = "running" if running else "low" if info.get("low") else None
+    out["stale"] = bool(fresh)
+    return out
+
+
 def build(data, ts, now=None, settings=None, usage=None, rates=None, accounts=None):
     """Turn collector output into the panel model (plain JSON-serialisable dict).
 
@@ -725,8 +805,11 @@ def build(data, ts, now=None, settings=None, usage=None, rates=None, accounts=No
     cost_on = settings.get("cost") is not False
     hidden = {str(item).casefold() for item in settings.get("hidden") or []}
     providers, inactive, known = [], [], []
+    claude_plan = next((a.get("plan") for a in data or [] if a.get("agent") == "Claude"), None)
     for agent in data or []:
         raw = agent.get("agent") or "Unknown"
+        if agent.get("api_id") == "anthropic-admin":
+            agent = dict(agent, metrics=_claude_api_credits(agent.get("metrics") or [], claude_plan, now))
         name = NAMES.get(raw, raw)
         pid = str(agent.get("api_id") or raw).casefold()
         if agent.get("known", True) and (agent.get("metrics") or agent.get("err")):
@@ -734,13 +817,20 @@ def build(data, ts, now=None, settings=None, usage=None, rates=None, accounts=No
         if pid in hidden:
             continue
         metrics = agent.get("metrics") or []
-        inert = [metric for metric in metrics if _inert(metric)]
-        shown = [metric for metric in metrics if not _inert(metric) and not _zero_money(metric)]
+        inert = [metric for metric in metrics if inert_metric(metric)]
+        shown = [metric for metric in metrics if not inert_metric(metric) and not zero_money(metric)]
         if shown and agent.get("configured") is not False:
             all_shown = shown
             if agent.get("compact") and name != "Antigravity":
                 scored = [metric for metric in shown if metric.get("pct") is not None]
                 shown = [max(scored, key=lambda m: m["pct"])] if scored else shown[:1]
+            if name == "Antigravity":
+                # Gemini is what Antigravity is used for: the closed card shows its
+                # quota alone, like any single account. Claude & GPT and other
+                # pools stay in the open section and the resets list.
+                gemini = [metric for metric in shown if metric.get("group") == "Gemini"]
+                if gemini and len(gemini) < len(shown):
+                    shown = gemini
             fresh = _freshness(agent, ts, now)
             if fresh and fresh.get("reason") == "Sign-in expired":
                 # Old numbers behind a dead login help nobody: offer the fix instead.
@@ -784,6 +874,7 @@ def build(data, ts, now=None, settings=None, usage=None, rates=None, accounts=No
                 "glance": _glance(groups),
                 "note": next((str(m["note"]) for m in all_shown if m.get("note")), ""),
                 "spend": _spend(pid, shown, usage) if cost_on else None,
+                "gpu": _gpu(agent.get("runpod"), fresh),
                 "account": {"mode": agent["account"]["mode"]}
                 if pid in api_credentials.TARGETS and isinstance(agent.get("account"), dict)
                 and agent["account"].get("mode") in ("spend", "connection") else None,
@@ -793,6 +884,8 @@ def build(data, ts, now=None, settings=None, usage=None, rates=None, accounts=No
             if not entry.get("err") and inert:
                 entry["_inert"] = str(inert[0].get("extra") or "off")
             inactive.append(_inactive(entry))
+    # A running GPU is money leaving now: its row leads the money card and the tooltip.
+    providers.sort(key=lambda provider: not (provider.get("gpu") or {}).get("alert"))
     fresh = sum(1 for provider in providers if provider["freshness"] is None)
     return {
         "schema": SCHEMA,

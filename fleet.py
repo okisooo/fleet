@@ -27,6 +27,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import apikeys
+import elevenlabs
+import runpod
 
 for _s in (sys.stdout, sys.stderr):  # Windows consoles default to cp932/cp1252
     try:
@@ -204,7 +206,7 @@ def _save_last(agent, out):
     if not out.get("metrics"):
         return
     try:
-        metadata = {key: out[key] for key in ("credential_id", "account") if key in out}
+        metadata = {key: out[key] for key in ("credential_id", "account", "runpod") if key in out}
         (CACHE / f"{agent}_last.json").write_text(json.dumps(
             {"ts": time.time(), "plan": out.get("plan", ""), "metrics": out["metrics"], **metadata}))
     except Exception:
@@ -394,7 +396,7 @@ def _claude_account(agent, key, config_dir=None, force=False):
     if usage_cool:
         out["err"] = f"usage retry in {max(1, int(usage_cool/60))}m"
         return _cached_or(out, key)
-    hdrs = {"anthropic-beta": "oauth-2025-04-20", "User-Agent": FLEET_UA,
+    hdrs = {"anthropic-beta": "oauth-2025-04-20", "User-Agent": _claude_usage_agent(),
             "Content-Type": "application/json"}
     # cedar_ember=1 adds the usage-limit resets block, as Claude Code's own
     # usage menu asks; the plain URL leaves it null.
@@ -831,6 +833,35 @@ def _codex_resets_metric(summary, tok=None, hdr=None):
     return _resets_metric(count, tokens, usable=summary.get("applicable_available_count"))
 
 
+# Claude Code's own names for its granted resets, in the order its usage menu lists them.
+CLAUDE_RESET_KINDS = ("5-hour reset", "Weekly reset", "Fable reset", "Full reset")
+
+
+def _claude_reset_kind(grant):
+    """Claude Code's grouping: a grant that gives back weekly usage is a Fable
+    reset, else its declared type, else what it clears."""
+    kind = grant.get("type")
+    if grant.get("gives_back_weekly") or kind == "fable":
+        return "Fable reset"
+    if kind in ("session", "weekly", "full"):
+        return {"session": "5-hour reset", "weekly": "Weekly reset", "full": "Full reset"}[kind]
+    clears = [str(c) for c in grant.get("clears") or []]
+    session = "five_hour" in clears
+    other = any(c != "five_hour" for c in clears)
+    return "5-hour reset" if session and not other else "Weekly reset" if other and not session else "Full reset"
+
+
+def _claude_usage_agent():
+    """Claude Code's own user agent, with the installed version.
+
+    Claude lists granted resets only for clients it recognises: Fleet's own
+    name gets `ineligible_reason: "surface"`, and an old version "cli_version".
+    """
+    exe = _claude_cli()
+    version = _exe_version(exe) if exe else None
+    return f"claude-cli/{version} (external, cli)" if version and version != "0.0.0" else FLEET_UA
+
+
 def _claude_resets_metric(j, now=None):
     """Claude's usage-limit resets, from the blocks /api/oauth/usage?cedar_ember=1 adds.
 
@@ -838,9 +869,10 @@ def _claude_resets_metric(j, now=None):
     juniper_tide: the once-a-week 5-hour reset, when Anthropic offers it.
     """
     now = time.time() if now is None else now
-    count, tokens = 0, []
+    count, usable, tokens, kinds = 0, 0, [], {}
     ce = j.get("cedar_ember") if isinstance(j, dict) else None
     if isinstance(ce, dict):
+        cooling = (_epoch(ce.get("cooldown_until")) or 0) > now
         for grant in ce.get("grants") or []:
             if not isinstance(grant, dict) or grant.get("paused"):
                 continue
@@ -848,9 +880,15 @@ def _claude_resets_metric(j, now=None):
             if end and end <= now:
                 continue
             left = _count(grant.get("resets_left"))
+            if not left:
+                continue
+            kind = _claude_reset_kind(grant)
             count += left
-            if left and end:
-                tokens.append({"expires": end, "count": left})
+            kinds[kind] = kinds.get(kind, 0) + left
+            if grant.get("usable_now") and not cooling:
+                usable += left
+            if end:
+                tokens.append({"expires": end, "count": left, "kind": kind})
     extra = []
     jt = j.get("juniper_tide") if isinstance(j, dict) else None
     if isinstance(jt, dict) and jt.get("eligible"):
@@ -860,7 +898,35 @@ def _claude_resets_metric(j, now=None):
             back = _epoch(jt.get("next_available_at"))
             if back and back > now:
                 extra.append(f"5-hour back {_day(back)}")
-    return _resets_metric(count, tokens, extra)
+    if not isinstance(ce, dict):
+        return _resets_metric(count, tokens, extra)
+    # The resets block is present: always say where things stand.
+    if count:
+        metric = _resets_metric(count, tokens, extra, usable=usable)
+        # "1 weekly · 1 Fable", in Claude Code's own order.
+        lead = " · ".join(f"{n} {kind.removesuffix(' reset').replace('Weekly', 'weekly').replace('Full', 'full')}"
+                          for kind in CLAUDE_RESET_KINDS for n in [kinds.get(kind)] if n)
+        if usable:
+            lead += " · usable now"
+        else:
+            soonest = metric.get("tokens") or []
+            if soonest:
+                lead += f" · until {_day(soonest[0]['expires'])}"
+        metric["extra"] = " · ".join([lead, *extra])
+        return metric
+    cool = _epoch(ce.get("cooldown_until"))
+    if cool and cool > now:
+        lead = f"Available again {_when(cool)}"
+    else:
+        reason = str(ce.get("ineligible_reason") or "").replace("_", " ").strip()
+        lead = "No resets available" + (f" · {reason[:24]}" if reason else "")
+    return M(RESET_TOKENS, None, cool if cool and cool > now else None, " · ".join([lead, *extra]))
+
+
+def _when(ts):
+    """'Dec 4, 9:16' in local time: a day and a clock for one-off moments."""
+    d = datetime.fromtimestamp(ts)
+    return f"{_day(ts)}, {d.hour}:{d.minute:02}"
 
 
 # ---------- ChatGPT API credits ----------
@@ -874,7 +940,7 @@ def _claude_resets_metric(j, now=None):
 #
 # Monthly grant in USD by the plan_type ChatGPT reports. Only plans matched to
 # OpenAI's table are listed: "prolite" is the Pro $100 tier, $100 a month.
-API_CREDIT_GRANTS = {"prolite": 100}
+API_CREDIT_GRANTS = {"prolite": 100, "pro": 200}
 API_CREDITS = "API credits"
 OPENAI_ADMIN = apikeys.api_credentials.OPENAI_ADMIN
 # The billing date moves once a month: read it every six hours, and again as
@@ -1290,7 +1356,7 @@ def api_grok():
             out["cached_at"] = _ts
             return out
     try:
-        auth = json.loads((HOME / ".grok" / "auth.json").read_text())
+        entry = _grok_entry()
     except FileNotFoundError:
         out["configured"] = False
         # An installed Grok CLI with no auth file has been signed out (the CLI
@@ -1306,12 +1372,6 @@ def api_grok():
         out["err"] = f"no creds ({e.__class__.__name__})"
         return out
     out["known"] = True
-    entry = None
-    if isinstance(auth, dict):
-        for v in auth.values():
-            if isinstance(v, dict) and v.get("key"):
-                entry = v
-                break
     if entry:
         expires = _epoch(entry.get("expires_at"))
         tok = (entry.get("key") or "").strip()
@@ -1370,9 +1430,10 @@ def _agy_parse_summary(j):
 
     Groups come and go (a "Gemini 4 Argon" weekly bucket appeared in October), so
     they are read from the response rather than a fixed list. A bucket's
-    remaining share is a protobuf oneof (fraction or amount): one without a
-    fraction is not reported in a form Fleet can show, and is skipped, as is a
-    disabled one.
+    remaining share is a protobuf oneof (fraction or amount). Protobuf's JSON
+    leaves out a zero, so a used-up bucket arrives with neither, only its reset
+    time: that is 0% left, not a missing bucket. One reported as an amount has
+    no total to make a share from and is skipped, as is a disabled one.
     """
     groups = ((j.get("response") or j).get("groups")) if isinstance(j, dict) else None
     mets = []
@@ -1380,14 +1441,45 @@ def _agy_parse_summary(j):
         title = _agy_group_title(g)
         for b in g.get("buckets", []):
             rf = b.get("remainingFraction")
-            if rf is None or b.get("disabled"):
+            if b.get("disabled"):
                 continue
+            if rf is None:
+                if "remainingAmount" in b or not b.get("resetTime"):
+                    continue
+                rf = 0  # used up: the zero fraction was left out
+
             bucket = b.get("bucketId", "pool")
             metric = M(_AGY_BUCKETS.get(bucket, bucket), (1 - float(rf)) * 100, b.get("resetTime"))
             metric["group"] = title
             metric["window"] = str(b.get("window") or "")
             mets.append(metric)
     return mets
+
+
+def _agy_model_quota(j, mets):
+    """Add the Gemini quota from the per-model report when the summary lacks it.
+
+    Since late November the group summary lists only "Claude and GPT models";
+    the per-model report (retrieveUserQuota, as Gemini's own CLI asks) still
+    carries every Gemini model, all sharing one quota. Fleet folds them into a
+    single "Gemini" row: the tightest remaining share and its reset time.
+    """
+    if any(m.get("group") == "Gemini" for m in mets):
+        return mets
+    buckets = ((j.get("response") or j).get("buckets")) if isinstance(j, dict) else None
+    tightest = None
+    for b in buckets or []:
+        if not str(b.get("modelId") or "").startswith("gemini") or b.get("remainingFraction") is None and not b.get("resetTime"):
+            continue
+        rf = float(b.get("remainingFraction") or 0)  # protobuf JSON drops a zero
+        if tightest is None or rf < tightest[0]:
+            tightest = (rf, b.get("resetTime"))
+    if tightest is None:
+        return mets
+    metric = M("Quota", (1 - tightest[0]) * 100, tightest[1])
+    metric["group"] = "Gemini"
+    metric["window"] = ""
+    return [metric] + mets
 
 
 def _agy_ls_endpoint():
@@ -1454,9 +1546,9 @@ def _agy_ls_call(ports, csrf, method):
     return 0, {}, None
 
 
-# Used when no Antigravity install can be read; the oldest version known to get
-# the Gemini quota group back.
-AGY_FALLBACK_VERSION = "2.11.0"
+# Used when no Antigravity install can be read; a version known to get the
+# Gemini quota group back.
+AGY_FALLBACK_VERSION = "2.25.0"
 
 
 def _exe_version(path):
@@ -1483,16 +1575,20 @@ def _exe_version(path):
 def _agy_user_agent():
     """Antigravity's own user agent with the installed version, then Fleet's name.
 
-    Google answers a bare "antigravity" as an old client: its quota summary then
-    leaves out the Gemini group, which is how Gemini went missing while
-    Antigravity was closed. The installed version gets the full summary back.
+    The quota summary includes the Gemini group (with its weekly bucket) only
+    for the app's "hub" client at a current version, sent as the language
+    server sends it: "antigravity/hub/2.25.0 (aidev_client; ...)". Without
+    "hub" Google returns only the Claude and GPT group, which is how the Gemini
+    weekly went missing while Antigravity was closed.
     """
+    version = AGY_FALLBACK_VERSION
     programs = Path(os.environ.get("LOCALAPPDATA", "")) / "Programs"
     for exe in (programs / "antigravity" / "Antigravity.exe", programs / "Antigravity IDE" / "Antigravity IDE.exe"):
         found = _exe_version(exe) if exe.is_file() else None
         if found and found != "0.0.0":
-            return f"antigravity/{found} windows/amd64 {FLEET_UA}"
-    return f"antigravity/{AGY_FALLBACK_VERSION} windows/amd64 {FLEET_UA}"
+            version = found
+            break
+    return f"antigravity/hub/{version} (aidev_client; os_type=windows; arch=amd64) {FLEET_UA}"
 
 
 def _agy_cloud_call(token, method, payload):
@@ -1639,6 +1735,10 @@ def api_antigravity():
                 if load_status == 200 else (load_status, {})
             )
             mets = _agy_parse_summary(summary) if quota_status == 200 else []
+            if mets and project and not any(m.get("group") == "Gemini" for m in mets):
+                model_status, models = _agy_cloud_call(tok, "retrieveUserQuota", {"project": project})
+                if model_status == 200:
+                    mets = _agy_model_quota(models, mets)
             if mets:
                 out["metrics"] = mets
                 tier = (loaded.get("paidTier") or {}).get("name") if isinstance(loaded, dict) else None
@@ -1774,6 +1874,56 @@ def _agy_credit_balance():
 API_PROVIDERS = [api_claude, api_codex, api_grok, api_antigravity]
 
 
+# A pod's state changes in minutes, so an older reading is not worth showing.
+RUNPOD_CACHE_SECS = 3600
+
+
+def api_runpod():
+    """RunPod balance, burn and pods. A rejected or missing key never falls back
+    to an old reading; a network failure shows the last one for up to an hour."""
+    agent = "api_runpod"
+    out = runpod.collect(_http, M)
+    if out.get("metrics"):
+        _save_last(agent, out)
+        return out
+    if not out.get("credential_id") or out.get("err") == runpod.REJECTED:
+        return out
+    try:
+        last = json.loads((CACHE / f"{agent}_last.json").read_text())
+        age = time.time() - last["ts"]
+        if last.get("credential_id") == out["credential_id"] and 0 <= age <= RUNPOD_CACHE_SECS and last.get("runpod"):
+            return dict(out, plan=last.get("plan", ""), metrics=last["metrics"], runpod=last["runpod"],
+                        cached_at=last["ts"], err=f"cached {_age(last['ts'])} ago · {out.get('err', '')}")
+    except (OSError, ValueError, TypeError, KeyError):
+        pass
+    return out
+
+
+# Characters move only when a project speaks, so a day-old count is still useful.
+ELEVENLABS_CACHE_SECS = 86400
+
+
+def api_elevenlabs():
+    """ElevenLabs characters this period. A rejected key never falls back to an
+    old reading; a network failure shows the last one for up to a day."""
+    agent = "api_elevenlabs"
+    out = elevenlabs.collect(_http, M)
+    if out.get("metrics"):
+        _save_last(agent, out)
+        return out
+    if not out.get("credential_id") or out.get("err") in (elevenlabs.REJECTED, elevenlabs.NO_PERMISSION):
+        return out
+    try:
+        last = json.loads((CACHE / f"{agent}_last.json").read_text())
+        age = time.time() - last["ts"]
+        if last.get("credential_id") == out["credential_id"] and 0 <= age <= ELEVENLABS_CACHE_SECS:
+            return dict(out, plan=last.get("plan", ""), metrics=last["metrics"],
+                        cached_at=last["ts"], err=f"cached {_age(last['ts'])} ago · {out.get('err', '')}")
+    except (OSError, ValueError, TypeError, KeyError):
+        pass
+    return out
+
+
 # ================= PUBLIC API KEYS + CUSTOM ENTRIES =================
 def _api_key_specs():
     config, err = apikeys.load_config(_ROOT)
@@ -1830,6 +1980,7 @@ def collect_api_keys(specs=None):
 # Refresh now (force) bypasses the pacing but not a provider's own backoff.
 # Anthropic throttles its usage endpoint at about one call a minute; three is safe.
 PACE = {"api_claude": 180, "api_codex": 30, "api_grok": 60, "api_antigravity": 15, "api_key": 60,
+        "api_runpod": 60, "api_elevenlabs": 300,
         **{"api_key:" + pid: 300 for pid in apikeys.api_credentials.TARGETS}}
 _LIVE = {}
 _LIVE_LOCK = threading.Lock()
@@ -1879,6 +2030,10 @@ def collect_api(force_claude=False, include_api_keys=True):
          lambda a=(name, key, folder): _claude_account(*a, force=force_claude))
         for name, key, folder in extra
     ]
+    if include_api_keys and runpod.configured():
+        tasks.append(("api_runpod", runpod.LABEL, api_runpod))
+    if include_api_keys and elevenlabs.configured():
+        tasks.append(("api_elevenlabs", elevenlabs.LABEL, api_elevenlabs))
 
     def local(task):
         key, name, fetch = task

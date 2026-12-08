@@ -9,19 +9,21 @@
 </p>
 
 track Claude Code, OpenAI Codex, Grok CLI, Google Antigravity, and API providers
-without opening each service. a tray meter tracks quota pressure; the native flyout
-puts the important first: each account's tightest limit with the exact time it
-resets, then every reset in time order, then balances and what your tokens would
-cost at API prices. click an account for all its limits, pace and spend, or choose
-**Dashboard** to switch to a detailed page inside the same popup. readings are marked **live, cached, or unavailable**, so an
+without opening each service. an LED-style tray meter shows quota pressure at a
+glance. the flyout rises out of the taskbar and lists the important things first:
+each account's weekly limit (or its only limit) with the exact time it resets,
+then every reset and reset credit in time order, then balances, GPU spend and
+what your tokens would cost at API prices. click an account for its 5-hour window, every
+other limit, pace and spend, or choose **Dashboard** to switch to a detailed page
+inside the same popup. readings are marked **live, cached, or unavailable**, so an
 older result stays visibly older.
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
-    <img src="docs/screenshot.png" width="400" alt="Fleet flyout with Dashboard button, quota meters, API-price estimates and Claude API spending">
+    <img src="docs/screenshot.png" width="400" alt="Fleet flyout with weekly limits for Claude, Codex, Grok and Antigravity, ElevenLabs' monthly limit, upcoming resets, API value, OpenAI and Claude API credits, RunPod and OpenRouter balances">
   </picture>
-  <br><sub>v0.4.1 native flyout; sample data. readings depend on your connected accounts.</sub>
+  <br><sub>current flyout on <code>main</code>; sample data. readings depend on your connected accounts.</sub>
 </p>
 
 ## dashboard
@@ -42,7 +44,7 @@ coverage notes flag compressed Codex archives that have not been indexed.
   <img src="docs/dashboard.png" width="400" alt="Fleet popup on its Dashboard page, with Back, Refresh, activity and token totals">
 </picture>
 
-*sample data rendered from the Dashboard page; no personal account or project data.*
+*the Dashboard page as of v0.4.1, before the flyout's restyle; sample data, no personal account or project data.*
 
 ## download
 
@@ -53,6 +55,11 @@ coverage notes flag compressed Codex archives that have not been indexed.
 
 [release notes and SHA-256 checksums](https://github.com/okisooo/fleet/releases/tag/v0.4.1)
 · [latest release](https://github.com/okisooo/fleet/releases/latest)
+
+v0.4.1 predates the restyled flyout, the LED tray meter, Antigravity's Gemini
+weekly limit, Claude reset credits, and the RunPod and ElevenLabs rows. they are
+on `main` and arrive with the next release; until then, [run from source](#run-from-source)
+to try them. see [CHANGELOG.md](CHANGELOG.md).
 
 > [!WARNING]
 > binaries are unsigned; Windows SmartScreen may show a reputation warning.
@@ -65,16 +72,20 @@ keep `_internal` beside `Fleet.exe` when upgrading a portable copy.
 
 | source | available readings |
 | --- | --- |
-| **local clients** | Claude Code, OpenAI Codex, Grok CLI, and Google Antigravity quotas, using existing client credentials |
+| **local clients** | Claude Code, OpenAI Codex, Grok CLI, and Google Antigravity quotas, using existing client credentials. Antigravity shows Gemini's and Claude & GPT's weekly and 5-hour limits, also while the app is closed |
+| **reset credits** | Claude's granted resets by kind (weekly, Fable, 5-hour, full) and Codex reset tokens, with when each expires and whether one is usable now |
 | **cost estimates** | what Claude Code and Codex tokens would cost at public API prices, from local logs: today, 7 and 30 days, plus burn rate. estimates only; subscriptions are not billed per token |
 | **API providers** | OpenRouter, DeepSeek, Kimi/Moonshot, MiniMax, Z.AI, and LiteLLM balances or usage; OpenAI organization cost with an admin key |
 | **Claude API** | free connection check for a regular key; this month's and today's (UTC) organization spend for an admin key. the included Max/Team credit balance is shown only in Claude Console, which **Open billing** links to |
+| **ElevenLabs** | Text-to-speech characters used this billing period against the plan limit, with the reset date |
+| **RunPod** | GPU pod spend: credit left, burn per hour, which GPU is running and for how long, today's and this month's spend, with a low-balance warning |
 | **ChatGPT API credits** | the monthly OpenAI API credits included with ChatGPT Pro, on their own **OpenAI API** row: when they renew, and with an admin key what is left and today's spend, estimated from the linked organization's costs. OpenAI shows the exact balance only in Platform billing, which **Open billing** links to |
 | **opt-in probes** | rate-limit headers from OpenAI, Anthropic, and other supported APIs; real inference requests that may cost money |
 | **custom providers** | map an HTTPS JSON usage endpoint for a gateway, proxy, or self-hosted service |
 
-balances stay in the flyout; each account shows its tightest limit until you
-click it. support and metrics vary by provider. see the
+balances stay in the flyout; each account shows its weekly limit (or its only
+limit) until you click it, and a limit about to run out raises a warning line
+under it. support and metrics vary by provider. see the
 [provider matrix and limitations](docs/providers.md), including unsupported Gemini
 API keys and console-only dashboards.
 
@@ -90,8 +101,9 @@ API keys and console-only dashboards.
    setx OPENROUTER_API_KEY "your-key"
    ```
 
-left-click the icon to toggle the flyout; right-click for **Refresh now** or
-**Quit**. check Windows' tray overflow if the icon is hidden.
+left-click the icon to toggle the flyout; right-click for **Dashboard**,
+**Refresh now**, **Mute alerts for today**, **Settings** or **Quit Fleet**.
+check Windows' tray overflow if the icon is hidden.
 
 for a Claude API account, open **Settings → Claude API**, choose **Connect**, and
 paste a key. Fleet keeps it in Windows Credential Manager for your Windows user,

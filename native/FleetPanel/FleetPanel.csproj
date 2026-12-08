@@ -26,6 +26,9 @@
   <ItemGroup>
     <Reference Include="System.Web.Extensions" />
     <EmbeddedResource Include="Glass.ps" LogicalName="Glass.ps" />
+    <Resource Include="Assets\*.ttf" />
+    <Resource Include="Assets\*.png" />
+    <Content Include="Assets\*OFL.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

@@ -155,7 +155,6 @@ class ApiCreditTests(unittest.TestCase):
     def test_plans_without_a_known_grant_make_no_extra_requests(self):
         with mock.patch.object(fleet, "_jget") as get:
             self.assertIsNone(fleet._codex_api_credits("plus", "tok", {}, "acct-1"))
-            self.assertIsNone(fleet._codex_api_credits("pro", "tok", {}, "acct-1"))
         get.assert_not_called()
 
     def test_codex_card_reads_the_cycle_then_the_costs_with_the_saved_key(self):
@@ -231,6 +230,30 @@ class PanelCreditTests(unittest.TestCase):
         # A dead sign-in: Codex's row offers the fix, and the credits wait for it.
         model = self.build(credits, err="token expired (run codex once)", cached_at=NOW - 60)
         self.assertNotIn("OpenAI API", [p["name"] for p in model["providers"]])
+
+
+class ClaudeApiCreditTests(unittest.TestCase):
+    def test_the_plan_price_is_the_monthly_api_allowance(self):
+        now = datetime(2026, 12, 5, 3, 0, tzinfo=timezone.utc).timestamp()
+        model = panel_model.build([
+            {"agent": "Claude", "family": "claude", "plan": "Max 20x", "err": "", "metrics": [metric("Weekly", 10.0, now + 86400)]},
+            {"agent": "Claude API", "api_id": "anthropic-admin", "plan": "Organization", "err": "", "compact": True,
+             "account": {"mode": "spend"},
+             "metrics": [dict(metric("This month", None, None, "$37.50"), keep_zero=True),
+                         dict(metric("Today (UTC)", None, None, "$1.25"), keep_zero=True)]},
+        ], now, now=now)
+        api = next(p for p in model["providers"] if p["id"] == "anthropic-admin")
+        row = api["all_groups"][0]["rows"][0]
+        self.assertEqual((row["label"], row["pct"], row["value"]), ("API credits", 18.8, "$162.50 of $200 left"))
+        self.assertEqual((row["amount"], row["amount_total"], row["today"]), (37.5, 200.0, 1.25))
+        self.assertEqual(row["reset_at"], datetime(2027, 1, 1, tzinfo=timezone.utc).timestamp())
+
+    def test_no_plan_allowance_keeps_the_plain_spend(self):
+        model = panel_model.build([
+            {"agent": "Claude API", "api_id": "anthropic-admin", "plan": "Organization", "err": "", "compact": True,
+             "account": {"mode": "spend"}, "metrics": [dict(metric("This month", None, None, "$3.00"), keep_zero=True)]},
+        ], NOW, now=NOW)
+        self.assertEqual(model["providers"][0]["all_groups"][0]["rows"][0]["label"], "This month")
 
 
 class UpcomingResetTests(unittest.TestCase):

@@ -1,5 +1,43 @@
 # changelog
 
+## unreleased - ElevenLabs characters
+
+- An **ElevenLabs** card shows the characters used this billing period against
+  the plan's limit (rollover included), the percentage and the reset date, from
+  `/v1/user/subscription`. One total for the account, whichever project spoke.
+  The key comes from `ELEVENLABS_API_KEY` or Credential Manager
+  (`Fleet/api/elevenlabs-verity`) and never leaves the request.
+
+## unreleased - Gemini weekly limit while Antigravity is closed
+
+- Antigravity's Gemini weekly limit now shows while the app is closed, not only
+  the 5-hour limit. Google sends the Gemini group only to the app's own "hub"
+  client, so Fleet now asks the way Antigravity's language server does.
+- Antigravity's bar is its Gemini weekly limit, like every other account's;
+  the 5-hour limit is in the open section, and warns when it nearly runs out.
+
+## unreleased - Claude's reset credits
+
+- Claude's granted resets now show up, the way Claude Code's usage menu lists
+  them: "1 weekly · 1 Fable · usable now" on the Claude row, and each reset by
+  kind (Weekly reset, Fable reset, 5-hour reset, Full reset) with its expiry in
+  Resets and the open section. Claude lists them only to Claude Code itself, so
+  Fleet now asks for usage with Claude Code's user agent and installed version;
+  it used to get "No resets available · surface".
+
+## unreleased - RunPod GPU spend
+
+- A **RunPod** row in API & credits shows the credit left, what the account
+  burns per hour right now, and today's and this month's spend. While a GPU
+  pod runs, the row turns red with the GPU, how long it has run and its cost
+  per hour, and moves to the top of the card and the tray tooltip. Opened, it
+  lists every pod and when the credit runs out at this rate.
+- The balance turns red below $5 or 6 hours of burn. Fleet notifies once when
+  it gets low, and once when a pod has run for 2 hours.
+- The key is read from `RUNPOD_API_KEY` or a key file and never stored or
+  logged. A missing key file reads **Waiting for key**; a refused key reads
+  **Key rejected**.
+
 ## unreleased - OpenAI API credits at a glance
 
 - The OpenAI API credits included with ChatGPT Pro now have their own compact
@@ -13,7 +51,8 @@
 ## unreleased - important first, and a quicker open
 
 - The flyout now puts what matters first. Every account is one compact row:
-  the limit that stops it first as a meter with how much is left or used, the
+  the limit that stops it first as a meter with how much is left or used (since
+  the Gemini weekly entry above: the weekly limit wherever there is one), the
   exact local time it resets and a live countdown. A used-up account reads
   **Limit reached** in red. A second line appears only when something needs
   attention: a model's own limit used up, a limit on course to run out (with

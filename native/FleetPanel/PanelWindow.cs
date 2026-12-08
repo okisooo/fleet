@@ -203,6 +203,7 @@ namespace FleetPanel
                 if (action == "claude-sign-in") SignIn();
                 else if (action == "grok-renew") RenewGrok();
                 else if (action == "anthropic-billing") OpenBilling("https://platform.claude.com/settings/billing", "Claude");
+                else if (action == "runpod-pods") OpenBilling("https://console.runpod.io/pods", "RunPod");
                 else if (action == "openai-billing") OpenBilling("https://platform.openai.com/settings/organization/billing/overview", "OpenAI");
                 else if (action == "api-settings") { view.ShowSettings(); UpdateLayout(); }
             };
@@ -722,23 +723,25 @@ namespace FleetPanel
             var placed = clock.Elapsed.TotalMilliseconds;
             Native.SetWindowPos(hwnd, IntPtr.Zero, placedLeft, placedTop, 0, 0, Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
             var moved = clock.Elapsed.TotalMilliseconds;
-            view.PlayIntro();
-            var shown = clock.Elapsed.TotalMilliseconds;
-            if (!offscreen)
+            // The card slides out first and takes the keyboard once it has landed.
+            // Taking the foreground from the shell can block the UI thread for a tenth
+            // of a second or more; done mid-slide, that froze the motion.
+            view.PlayIntro(() =>
             {
-                // The card goes out first and takes the keyboard right after its first
-                // frame (Input runs below Render). Taking the foreground from the shell
-                // can cost a cold system a tenth of a second, which used to come before
-                // anything was drawn.
-                Dispatcher.BeginInvoke(new Action(() =>
+                if (!open || closing) return;
+                if (!offscreen)
                 {
-                    if (!open || closing) return;
                     Activate();
                     Native.SetForegroundWindow(hwnd);
                     openTiming += string.Format(System.Globalization.CultureInfo.InvariantCulture,
                         "activate_ms={0:F1} ", clock.Elapsed.TotalMilliseconds);
-                }), DispatcherPriority.Input);
-            }
+                }
+                // Live glass and the clocks start once the card has landed, so no
+                // capture thread or text update competes with the slide.
+                StartLiveGlass();
+                clockTimer.Start();
+            });
+            var shown = clock.Elapsed.TotalMilliseconds;
             EventHandler firstFrame = null;
             firstFrame = (s, e) =>
             {
@@ -768,8 +771,6 @@ namespace FleetPanel
                     Touch("refresh.soon");
                     if (!WriteAtomic("panel-heartbeat.json", beat)) WriteDirect("panel-heartbeat.json", beat);
                 });
-                StartLiveGlass();
-                clockTimer.Start();
             }), DispatcherPriority.Background);
         }
 
@@ -844,7 +845,7 @@ namespace FleetPanel
                     live.Start(placedLeft, placedTop, placedWidth, placedHeight);
                     started = true;
                 }
-                if (!live.TryTake(ref liveBytes, out var w, out var h, out var lum))
+                if (!live.TryTake(ref liveBytes, out var w, out var h))
                 {
                     return;
                 }
@@ -853,7 +854,7 @@ namespace FleetPanel
                     liveBitmap = new WriteableBitmap(w, h, 96, 96, PixelFormats.Bgr32, null);
                 }
                 liveBitmap.WritePixels(new Int32Rect(0, 0, w, h), liveBytes, w * 4, 0);
-                view.SetBackdrop(liveBitmap, lum);
+                view.SetBackdrop(liveBitmap);
             };
             liveTimer.Tick += liveFrame;
             liveTimer.Start();
@@ -893,7 +894,7 @@ namespace FleetPanel
             }
             if (capture.Capture(placedLeft, placedTop, placedWidth, placedHeight))
             {
-                view.SetBackdrop(capture.Bitmap, capture.Luminance);
+                view.SetBackdrop(capture.Bitmap);
             }
         }
 
