@@ -1545,9 +1545,9 @@ def _agy_ls_call(ports, csrf, method):
     return 0, {}, None
 
 
-# Used when no Antigravity install can be read; the oldest version known to get
-# the Gemini quota group back.
-AGY_FALLBACK_VERSION = "2.11.0"
+# Used when no Antigravity install can be read; a version known to get the
+# Gemini quota group back.
+AGY_FALLBACK_VERSION = "2.25.0"
 
 
 def _exe_version(path):
@@ -1574,16 +1574,20 @@ def _exe_version(path):
 def _agy_user_agent():
     """Antigravity's own user agent with the installed version, then Fleet's name.
 
-    Google answers a bare "antigravity" as an old client: its quota summary then
-    leaves out the Gemini group, which is how Gemini went missing while
-    Antigravity was closed. The installed version gets the full summary back.
+    The quota summary includes the Gemini group (with its weekly bucket) only
+    for the app's "hub" client at a current version, sent as the language
+    server sends it: "antigravity/hub/2.25.0 (aidev_client; ...)". Without
+    "hub" Google returns only the Claude and GPT group, which is how the Gemini
+    weekly went missing while Antigravity was closed.
     """
+    version = AGY_FALLBACK_VERSION
     programs = Path(os.environ.get("LOCALAPPDATA", "")) / "Programs"
     for exe in (programs / "antigravity" / "Antigravity.exe", programs / "Antigravity IDE" / "Antigravity IDE.exe"):
         found = _exe_version(exe) if exe.is_file() else None
         if found and found != "0.0.0":
-            return f"antigravity/{found} windows/amd64 {FLEET_UA}"
-    return f"antigravity/{AGY_FALLBACK_VERSION} windows/amd64 {FLEET_UA}"
+            version = found
+            break
+    return f"antigravity/hub/{version} (aidev_client; os_type=windows; arch=amd64) {FLEET_UA}"
 
 
 def _agy_cloud_call(token, method, payload):

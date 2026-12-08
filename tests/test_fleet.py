@@ -455,7 +455,7 @@ class AntigravitySummaryTests(unittest.TestCase):
                           ("Gemini 4 Argon", ["Weekly limit"])])
         self.assertEqual([m["short"] for m in model["providers"][0]["meters"]], ["Gemini"])
 
-    def test_the_cloud_is_asked_as_the_installed_antigravity_version(self):
+    def test_the_cloud_is_asked_as_the_installed_antigravity_hub_client(self):
         fleet._agy_user_agent.cache_clear()
         try:
             with tempfile.TemporaryDirectory() as temp, mock.patch.dict(fleet.os.environ, {"LOCALAPPDATA": temp}):
@@ -463,10 +463,10 @@ class AntigravitySummaryTests(unittest.TestCase):
                 exe.parent.mkdir(parents=True)
                 exe.write_bytes(b"")
                 with mock.patch.object(fleet, "_exe_version", return_value="2.25.0"):
-                    self.assertTrue(fleet._agy_user_agent().startswith("antigravity/2.25.0 windows/amd64 Fleet"))
+                    self.assertTrue(fleet._agy_user_agent().startswith("antigravity/hub/2.25.0 (aidev_client;"))
                 fleet._agy_user_agent.cache_clear()
                 with mock.patch.object(fleet, "_exe_version", return_value=None):
-                    self.assertIn(f"antigravity/{fleet.AGY_FALLBACK_VERSION} ", fleet._agy_user_agent())
+                    self.assertIn(f"antigravity/hub/{fleet.AGY_FALLBACK_VERSION} ", fleet._agy_user_agent())
         finally:
             fleet._agy_user_agent.cache_clear()
 

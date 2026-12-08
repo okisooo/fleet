@@ -159,7 +159,9 @@ old reading; a network failure shows the last reading for up to an hour.
 
 Fleet first asks a running Antigravity language server for quota. When the app is
 closed, Fleet reads the existing local OAuth state and calls Google's Code Assist
-quota service directly. If the access token has expired, Fleet discovers OAuth
+quota service directly, identifying itself the way the app's language server
+does (`antigravity/hub/<installed version>`); Google includes the Gemini group,
+with its weekly and 5-hour limits, only for that client. If the access token has expired, Fleet discovers OAuth
 client metadata from an installed Antigravity executable, refreshes the token
 through Google's token endpoint, and keeps only the refreshed access token in
 Fleet's cache. Client metadata is not copied into the repository or persisted by
