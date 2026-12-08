@@ -158,7 +158,8 @@ def _row(metric, label=None, window=None, scoped=False):
     # Reset tokens: how many, how many could be redeemed now, and when each expires.
     count = metric.get("count")
     if row["label"] == fleet.RESET_TOKENS and isinstance(count, int) and count > 0:
-        tokens = [{"expires": float(t["expires"]), "count": int(t.get("count") or 1)}
+        tokens = [{"expires": float(t["expires"]), "count": int(t.get("count") or 1),
+                   **({"kind": t["kind"][:24]} if isinstance(t.get("kind"), str) and t["kind"] else {})}
                   for t in metric.get("tokens") or []
                   if isinstance(t, dict) and isinstance(t.get("expires"), (int, float))]
         usable = metric.get("usable")

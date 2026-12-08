@@ -1545,9 +1545,10 @@ class ClaudeResetLineTests(unittest.TestCase):
         self.assertEqual(metric["extra"], "1 weekly · 1 Fable · usable now")
         self.assertEqual((metric["count"], metric["usable"], metric["resets"]), (2, 2, week))
         self.assertEqual([t["kind"] for t in metric["tokens"]], ["Weekly reset", "Fable reset"])
-        provider = {"id": "claude", "name": "Claude", "icon": None, "mark": "CL"}
-        row = {"value": metric["extra"], "tokens": metric["tokens"]}
-        self.assertEqual([line["labels"] for line in panel_model._token_lines(provider, row, self.NOW)],
+        model = panel_model.build([{"agent": "Claude", "plan": "max", "err": "", "metrics": [metric]}],
+                                  self.NOW, now=self.NOW)
+        self.assertEqual([t.get("kind") for t in model["tokens"][0]["tokens"]], ["Weekly reset", "Fable reset"])
+        self.assertEqual([line["labels"] for line in model["resets"] if line["kind"] == "expiry"],
                          [["Weekly reset expires"], ["Fable reset expires"]])
 
     def test_claude_code_user_agent_carries_the_installed_version(self):
