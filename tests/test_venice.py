@@ -11,6 +11,8 @@ import fleet
 import panel_model
 import venice
 
+FIXTURE_CREDENTIAL = "venice-fixture"
+
 
 def at(value):
     return datetime.fromisoformat(value + "+00:00").timestamp()
@@ -50,7 +52,7 @@ class VeniceTests(unittest.TestCase):
         self.assertIsNone(venice.parse_balances({"data": {"balances": {"USD": True}}}))
 
     def test_top_up_advances_baseline_and_utc_periods_roll_over(self):
-        with patch.dict(os.environ, {"VENICE_API_KEY": "test-env-key"}):
+        with patch.dict(os.environ, {"VENICE_API_KEY": FIXTURE_CREDENTIAL}):
             http = Mock(side_effect=[reply(5), reply(4), reply(10), reply(8), reply(7), reply(6)])
             for balance_time, expected in (
                 ("2026-12-30T12:00", ("$0.00", "$0.00")),
