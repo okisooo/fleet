@@ -87,13 +87,22 @@ def evaluate(model, current, state, now=None):
                 windows[key] = entry
     gpu_state, gpu_alerts = _gpu(model, (state or {}).get("gpu"), now)
     out.extend(gpu_alerts)
+    venice_low = bool((state or {}).get("venice_low"))
+    for provider in (model or {}).get("providers") or []:
+        if provider.get("id") != "venice" or provider.get("freshness"):
+            continue
+        balance = provider.get("balance") or {}
+        if "low" in balance:
+            if balance["low"] and not venice_low:
+                out.append(("Venice balance is low", f"{balance['value']} left."))
+            venice_low = balance["low"]
     # Forget limits that disappeared long ago, so the file stays small.
     windows = {k: v for k, v in windows.items() if k in seen or float(v.get("reset_at", 0)) > now - 7 * 86400}
     if not current.get("alerts", True):
         out = []
     elif float(current.get("mute_until") or 0) > now:
         out = []
-    return out, {"windows": windows, "gpu": gpu_state}
+    return out, {"windows": windows, "gpu": gpu_state, "venice_low": venice_low}
 
 
 # A pod XO forgot to stop is the leak to catch: say so once per run, at this age.
