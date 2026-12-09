@@ -78,7 +78,8 @@ namespace FleetPanel
         /// <summary>Every account with limits, then logins that need attention.</summary>
         private FrameworkElement AccountsCard(List<Provider> accounts)
         {
-            if (accounts.Count == 0 && data.Inactive.Count == 0)
+            var inactive = data.Inactive.Where(item => item.Id != "venice").ToList();
+            if (accounts.Count == 0 && inactive.Count == 0)
             {
                 return null;
             }
@@ -88,7 +89,7 @@ namespace FleetPanel
                 if (list.Children.Count > 0) list.Children.Add(ListDivider());
                 list.Children.Add(Section(p, AccountSummary(p)));
             }
-            foreach (var item in data.Inactive)
+            foreach (var item in inactive)
             {
                 if (list.Children.Count > 0) list.Children.Add(ListDivider());
                 var row = InactiveRow(item);
@@ -553,6 +554,13 @@ namespace FleetPanel
                 if (list.Children.Count > 0) list.Children.Add(ListDivider());
                 list.Children.Add(Section(p, MoneySummary(p)));
             }
+            foreach (var item in data.Inactive.Where(item => item.Id == "venice"))
+            {
+                if (list.Children.Count > 0) list.Children.Add(ListDivider());
+                var row = InactiveRow(item);
+                row.Margin = new Thickness(RowPad, 2, RowPad, 2);
+                list.Children.Add(row);
+            }
             return list.Children.Count == 0 ? null : BayCard("API & credits", "Spend · balances", list, "Spend and balances", "openai");
         }
 
@@ -837,7 +845,8 @@ namespace FleetPanel
             {
                 var suffix = p.Balance.Label == "Credit balance" ? "credit" : p.Balance.Label.ToLowerInvariant();
                 right.Children.Add(Text(suffix, 10.5, theme.TextSecondary));
-                var badge = CalmBadge(p.Balance.Value, minWidth: 46);
+                var badge = p.Balance.Low ? LcdBadge(p.Balance.Value, "high", minWidth: 46)
+                    : CalmBadge(p.Balance.Value, minWidth: 46);
                 badge.Margin = new Thickness(6, 0, 0, 0);
                 right.Children.Add(badge);
             }
@@ -848,6 +857,31 @@ namespace FleetPanel
             }
             Grid.SetColumn(right, 2);
             grid.Children.Add(right);
+            if (p.Id == "venice" && p.Balance != null)
+            {
+                var rows = p.Groups.SelectMany(g => g.Rows).ToList();
+                var today = rows.FirstOrDefault(r => r.Label == "Today");
+                var month = rows.FirstOrDefault(r => r.Label == "This month");
+                var creditsLeft = rows.Where(r => r.Label == "DIEM" || r.Label == "Bundled credits")
+                    .Select(r => r.Value + (r.Label == "DIEM" ? " DIEM" : " bundled credits"));
+                var lines = new StackPanel { Margin = new Thickness(0, 0, 0, 2) };
+                if (today != null && month != null)
+                    lines.Children.Add(Text("Spent " + today.Value + " today · " + month.Value + " this month", 11, theme.TextSecondary));
+                var extras = string.Join(" · ", creditsLeft);
+                if (extras != "")
+                    lines.Children.Add(Text(extras, 11, theme.TextSecondary));
+                grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto, MinHeight = 23 });
+                grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                Grid.SetRow(lines, 1);
+                Grid.SetColumn(lines, 1);
+                Grid.SetColumnSpan(lines, 2);
+                grid.Children.Add(lines);
+                grid.ToolTip = "Estimated USD spend from balance changes since Fleet began tracking, grouped by UTC day and month.";
+                AutomationName(grid, p.Name + ", " + p.Balance.Value + " credit left"
+                    + (p.Balance.Low ? ", low balance" : "")
+                    + (today != null && month != null ? ", spent " + today.Value + " today, " + month.Value + " this month" : "")
+                    + (extras != "" ? ", " + extras : ""));
+            }
             if (p.FreshStale)
             {
                 right.Opacity = 0.55;

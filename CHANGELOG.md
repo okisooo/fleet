@@ -1,5 +1,14 @@
 # changelog
 
+## unreleased - Venice credits
+
+- A **Venice** row in API & credits shows prepaid USD left, plus DIEM and
+  bundled credits when available. Fleet estimates today's and this month's USD
+  spend from balance drops it sees after setup and treats increases as top-ups.
+- The USD balance turns red below $1 and Fleet notifies once until it recovers.
+  Fleet reads the key from `VENICE_API_KEY` or a key file. The row shows
+  **Waiting for key** or **Key rejected** when it can't read the balance.
+
 ## unreleased - ElevenLabs characters
 
 - An **ElevenLabs** card shows the characters used this billing period against

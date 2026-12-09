@@ -29,6 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import apikeys
 import elevenlabs
 import runpod
+import venice
 
 for _s in (sys.stdout, sys.stderr):  # Windows consoles default to cp932/cp1252
     try:
@@ -1924,6 +1925,10 @@ def api_elevenlabs():
     return out
 
 
+def api_venice():
+    return venice.collect(_http, M, CACHE / "api_venice_balance.json")
+
+
 # ================= PUBLIC API KEYS + CUSTOM ENTRIES =================
 def _api_key_specs():
     config, err = apikeys.load_config(_ROOT)
@@ -1980,23 +1985,24 @@ def collect_api_keys(specs=None):
 # Refresh now (force) bypasses the pacing but not a provider's own backoff.
 # Anthropic throttles its usage endpoint at about one call a minute; three is safe.
 PACE = {"api_claude": 180, "api_codex": 30, "api_grok": 60, "api_antigravity": 15, "api_key": 60,
-        "api_runpod": 60, "api_elevenlabs": 300,
+        "api_runpod": 60, "api_elevenlabs": 300, "api_venice": 60,
         **{"api_key:" + pid: 300 for pid in apikeys.api_credentials.TARGETS}}
 _LIVE = {}
 _LIVE_LOCK = threading.Lock()
 
 
 def _paced(key, fetch, force=False):
+    strict = key == "api_venice"
     now = time.monotonic()
     with _LIVE_LOCK:
         last = _LIVE.get(key)
     pace = PACE.get(key) or PACE.get(key.split(":", 1)[0]) or PACE["api_key"]
     if last:
         previous = json.loads(last[1])
-        if (previous.get("retry_at") or 0) > time.time() or (not force and now - last[0] < pace):
+        if (previous.get("retry_at") or 0) > time.time() or ((strict or not force) and now - last[0] < pace):
             return previous
     result = fetch()
-    if (key.startswith("api_key:") and key[len("api_key:"):] in apikeys.api_credentials.TARGETS) or (
+    if strict or (key.startswith("api_key:") and key[len("api_key:"):] in apikeys.api_credentials.TARGETS) or (
         result.get("metrics") and not result.get("err") and not result.get("cached_at")
     ):
         with _LIVE_LOCK:
@@ -2032,6 +2038,8 @@ def collect_api(force_claude=False, include_api_keys=True):
     ]
     if include_api_keys and runpod.configured():
         tasks.append(("api_runpod", runpod.LABEL, api_runpod))
+    if include_api_keys and venice.configured():
+        tasks.append(("api_venice", venice.LABEL, api_venice))
     if include_api_keys and elevenlabs.configured():
         tasks.append(("api_elevenlabs", elevenlabs.LABEL, api_elevenlabs))
 

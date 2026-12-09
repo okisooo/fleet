@@ -26,6 +26,7 @@ from pathlib import Path
 import fleet
 import api_credentials
 import runpod
+import venice
 
 SCHEMA = 6
 
@@ -702,6 +703,13 @@ def _inactive(agent):
             + " is not valid. Replace it with a working key; Fleet picks it up on the next poll.",
         }.get(reason, "RunPod: " + reason)
         action = None
+    elif agent.get("api_id") == venice.ID:
+        label = reason[:1].upper() + reason[1:]
+        tooltip = {
+            "waiting for key": "Set VENICE_API_KEY or put the key in " + str(venice.key_path()) + ".",
+            "key rejected": "Venice rejected the API key. Replace it with a valid key.",
+        }.get(reason, "Venice: " + reason)
+        action = None
     elif _needs_sign_in(agent):
         label, tooltip, action = (
             "Signed out",
@@ -729,7 +737,7 @@ def _inactive(agent):
             or first[:1].upper() + first[1:]
         )
         tooltip, action = reason, None
-    return {"name": name, "icon": _icon(raw), "mark": _mark(name), "label": label,
+    return {"id": agent.get("api_id"), "name": name, "icon": _icon(raw), "mark": _mark(name), "label": label,
             "tooltip": tooltip, "action": action}
 
 
@@ -849,6 +857,8 @@ def build(data, ts, now=None, settings=None, usage=None, rates=None, accounts=No
             rows = [row for group in groups for row in group["rows"]]
             rings = _rings(name, groups)
             balance = None if rings else _balance(rows)
+            if pid == venice.ID and balance and agent.get("venice_balance") is not None:
+                balance["low"] = agent["venice_balance"] < venice.LOW_BALANCE
             all_groups = groups if all_shown is shown else _groups(name, all_shown, claude)
             if all_groups is not groups:
                 for group in all_groups:

@@ -440,6 +440,18 @@ def _key_for(spec, environ=None):
     return None, None
 
 
+def read_key_file(path):
+    """Read the first non-empty line without exposing the credential in errors."""
+    try:
+        contents = path.read_text(encoding="utf-8-sig")
+    except FileNotFoundError:
+        return None, "waiting for key"
+    except (OSError, UnicodeDecodeError):
+        return None, "key file not readable"
+    key = next((line.strip() for line in contents.splitlines() if line.strip()), None)
+    return (key, "") if key else (None, "waiting for key")
+
+
 def account_status(config=None):
     """Non-secret setup metadata for the native panel, including disabled keys."""
     settings = (config or {}).get("providers") or {}
