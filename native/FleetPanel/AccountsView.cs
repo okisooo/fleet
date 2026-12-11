@@ -357,7 +357,9 @@ namespace FleetPanel
             var row = glance.Row;
             var blocked = glance.Blocked;
             var binding = row.Short ?? "";
-            var bindingRunout = !blocked
+            // Leave room for the plan by using the normal alert line below the bar.
+            var showPlan = row.Label == "Weekly limit" && !string.IsNullOrWhiteSpace(p.Plan);
+            var bindingRunout = !blocked && !showPlan
                 ? glance.Alerts.FirstOrDefault(a => a.Kind == "runout" && a.Label == binding)
                 : null;
 
