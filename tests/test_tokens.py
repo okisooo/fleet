@@ -245,6 +245,14 @@ class ClaudeRenewalTests(unittest.TestCase):
         self.assertEqual(usage.call_count, 2)
         self.assertNotIn("revoked", (self.cache / "claude_dead_token").read_text())
 
+    def test_week_progress_keeps_all_models_alongside_fable(self):
+        metrics = fleet._parse_claude_usage(
+            "Current week (all models): 9% used · day 2 of 7 · resets Dec 18, 8am (Asia/Tokyo)\n"
+            "Current week (Fable): 10% used · resets Dec 18, 8am (Asia/Tokyo)",
+            now=datetime(2026, 12, 12, 8, tzinfo=timezone(timedelta(hours=9))))
+        self.assertEqual([(m["label"], m["pct"]) for m in metrics], [("Weekly", 9), ("Fable", 10)])
+        self.assertEqual(metrics[0]["resets"], "2026-12-18T08:00:00+09:00")
+
     def test_usage_text_resets_land_in_the_local_zone(self):
         tokyo = timezone(timedelta(hours=9))
         metrics = fleet._parse_claude_usage(CLI_USAGE, now=datetime(2026, 10, 14, 21, 10, tzinfo=tokyo))

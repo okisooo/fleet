@@ -13,6 +13,7 @@ Fleet shows two kinds of provider:
   lists every limit window across accounts, soonest first, with the exact
   local time and a live countdown; each token's expiry and the API-credit
   renewal are listed the same way.
+  Claude’s main bar uses the all-model weekly limit, including when Claude Code reports week progress. Model-specific limits such as Fable stay separate.
   Another Claude account set up in T3 Code (a Claude Agent instance with its
   own home folder) shows as its own card, under the instance's name.
 - **public API keys** — an environment variable, or a Claude key saved through

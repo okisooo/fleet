@@ -11,7 +11,7 @@
 track Claude Code, OpenAI Codex, Grok CLI, Google Antigravity, and API providers
 without opening each service. an LED-style tray meter shows quota pressure at a
 glance. the flyout rises out of the taskbar and lists the important things first:
-each account's weekly limit (or its only limit) with the exact time it resets,
+each account's plan and weekly limit (or its only limit) with the exact time it resets,
 then every reset and reset credit in time order, then balances, GPU spend and
 what your tokens would cost at API prices. click an account for its 5-hour window, every
 other limit, pace and spend, or choose **Dashboard** to switch to a detailed page
@@ -83,7 +83,7 @@ keep `_internal` beside `Fleet.exe` when upgrading a portable copy.
 | **opt-in probes** | rate-limit headers from OpenAI, Anthropic, and other supported APIs; real inference requests that may cost money |
 | **custom providers** | map an HTTPS JSON usage endpoint for a gateway, proxy, or self-hosted service |
 
-balances stay in the flyout; each account shows its weekly limit (or its only
+balances stay in the flyout; each account shows its plan and weekly limit (or its only
 limit) until you click it, and a limit about to run out raises a warning line
 under it. support and metrics vary by provider. see the
 [provider matrix and limitations](docs/providers.md), including unsupported Gemini

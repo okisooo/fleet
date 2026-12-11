@@ -1,5 +1,10 @@
 # changelog
 
+## unreleased - Subscription summaries
+
+- Weekly account bars show the plan name in place of “Weekly”. Model-only limits keep their labels.
+- Fleet now reads Claude Code's all-model weekly usage when the line includes week progress such as `day 2 of 7`, keeping Fable separate.
+
 ## unreleased - Venice credits
 
 - A **Venice** row in API & credits shows prepaid USD left, plus DIEM and

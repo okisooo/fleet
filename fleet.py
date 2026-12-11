@@ -534,7 +534,7 @@ CLAUDE_CLI_TIMEOUT = 90
 # Lands in tray.log: renewal outcomes were invisible when Claude went stale.
 _RUNTIME = logging.getLogger("fleet.runtime")
 _CLI_USAGE_LINE = re.compile(
-    r"^Current (session|week \(([^)]+)\)):\s*(\d+(?:\.\d+)?)% used(?:\s*\S\s*resets (.+?))?\s*$")
+    r"^Current (session|week \(([^)]+)\)):\s*(\d+(?:\.\d+)?)% used(?:\s*·\s*day \d+ of \d+)?(?:\s*\S\s*resets (.+?))?\s*$")
 # English month names whatever the Windows locale: Claude Code prints them so.
 _MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split()
 _CLI_RESET = re.compile(r"^(?:([A-Za-z]{3})[a-z]*\s+(\d{1,2}),?\s+(?:at\s+)?)?(\d{1,2})(?::(\d{2}))?\s*([ap]m)$", re.I)

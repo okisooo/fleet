@@ -342,7 +342,7 @@ namespace FleetPanel
         }
 
         /// <summary>
-        /// Single-pool closed account: name + binding window + inline pace chip + exact
+        /// Single-pool closed account: name + subscription plan + inline pace chip + exact
         /// reset time on line 1; recessed segmented meter + cyan LCD figure + live
         /// countdown on line 2; extra lines only for distinct non-duplicate alerts.
         /// </summary>
@@ -382,7 +382,12 @@ namespace FleetPanel
             }
             var name = new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
             name.Inlines.Add(Run(p.Name, 13, theme.Text, FontWeights.Bold));
-            name.Inlines.Add(Run("  " + row.Short, 11, theme.TextSecondary));
+            // Keep exceptional windows explicit, especially a model-only fallback.
+            var subtitle = row.Label == "Weekly limit" ? p.Plan : row.Short;
+            if (!string.IsNullOrWhiteSpace(subtitle))
+            {
+                name.Inlines.Add(Run("  " + subtitle, 11, theme.TextSecondary));
+            }
             topMid.Children.Add(name);
             Grid.SetColumn(topMid, 1);
             grid.Children.Add(topMid);
@@ -453,7 +458,7 @@ namespace FleetPanel
                 Grid.SetColumnSpan(alert, 2);
                 grid.Children.Add(alert);
             }
-            AutomationName(grid, p.Name + ", " + row.Short + ", " + (blocked ? "limit reached" : Figure(row) + " " + Units)
+            AutomationName(grid, p.Name + (string.IsNullOrWhiteSpace(p.Plan) ? "" : ", " + p.Plan) + ", " + row.Short + ", " + (blocked ? "limit reached" : Figure(row) + " " + Units)
                 + (at != null ? ", resets " + Clock.When(at) : ""));
             return grid;
         }
