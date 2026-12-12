@@ -1,5 +1,10 @@
 # changelog
 
+## unreleased - Google Cloud credits
+
+- API & credits can show a dated Google Cloud Billing CSV balance with amounts
+  grouped by expiration date. Replace the export to update spending.
+
 ## unreleased - Subscription summaries
 
 - Weekly account bars show the plan name in place of “Weekly”. Model-only limits keep their labels.

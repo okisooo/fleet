@@ -28,6 +28,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import apikeys
 import elevenlabs
+import google_credits
 import runpod
 import venice
 
@@ -2040,6 +2041,11 @@ def collect_api(force_claude=False, include_api_keys=True):
         tasks.append(("api_runpod", runpod.LABEL, api_runpod))
     if include_api_keys and venice.configured():
         tasks.append(("api_venice", venice.LABEL, api_venice))
+    if include_api_keys:
+        _, credits_path = apikeys._first_env(("FLEET_GOOGLE_CREDITS_CSV",))
+        if credits_path:
+            tasks.append(("api_google_cloud", "Google Cloud",
+                          lambda: google_credits.collect(Path(credits_path), M)))
     if include_api_keys and elevenlabs.configured():
         tasks.append(("api_elevenlabs", elevenlabs.LABEL, api_elevenlabs))
 

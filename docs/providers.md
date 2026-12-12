@@ -156,6 +156,22 @@ copies, logs or shows the key. Without a key file the row reads **Waiting for
 key**, and a key RunPod refuses reads **Key rejected**. Neither falls back to an
 old reading; a network failure shows the last reading for up to an hour.
 
+### Google Cloud credits
+
+In Google Cloud Console, open **Billing → Credits → Download CSV** with the
+console in English. Save the file outside the repository and set the user
+environment variable `FLEET_GOOGLE_CREDITS_CSV` to its full path. Keep the file
+private because it contains credit IDs.
+
+**API & credits** shows the total in the billing currency and the file's last
+modified date. Expand Google Cloud to see amounts grouped by expiry. Fleet counts
+only available grants within their date range. Replace the CSV to refresh
+spending and new grants. Individual service restrictions still apply.
+
+If Fleet shows **Check the Google Cloud credits CSV**, download a fresh English
+export for one billing account. Keep its headers and avoid duplicate credit IDs
+or mixed currencies. Remove the environment variable to disable the row.
+
 ### ElevenLabs characters
 
 ElevenLabs bills text-to-speech by the character against a monthly allowance.
