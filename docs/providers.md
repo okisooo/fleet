@@ -42,9 +42,9 @@ Check what Fleet sees:
 .\.venv\Scripts\python.exe fleet.py --providers
 ```
 
-Keys come from environment variables or, for Claude API accounts, Windows
-Credential Manager. Fleet never puts keys in JSON, caches or logs. Config holds
-variable *names*, never secrets. Environment variables take precedence over saved keys.
+Keys come from environment variables or the Windows Credential Manager entries
+listed below. Fleet never puts keys in JSON, caches or logs. Config holds
+variable *names*. Environment variables take precedence over saved keys.
 
 ### Claude API accounts
 
@@ -129,6 +129,21 @@ before purchased credits, and do not raise ChatGPT or Codex usage limits.
 - **Open billing** opens OpenAI Platform billing, the only place with the exact
   balance. Fleet only reads; it never claims, links or spends the credits.
 
+### Vast.ai GPU instances
+
+Fleet reads [the current user](https://docs.vast.ai/api-reference/accounts/show-user)
+for available credit and the [v1 instance list](https://docs.vast.ai/api-reference/instances/show-instances)
+for the running count and combined hourly price. Running spend is an estimate
+based on the listed instance rates. Stopped storage and separate charges are
+outside that estimate. The key needs access to both endpoints.
+
+### Venice API credits
+
+Fleet reads USD, DIEM, and bundled credits from
+[Rate Limits and Balances](https://docs.venice.ai/api-reference/endpoint/api_keys/rate_limits).
+The daily and monthly USD spend figures estimate usage from observed balance
+drops. Venice also publishes a [usage history API](https://docs.venice.ai/api-reference/endpoint/billing/usage-history).
+
 ### RunPod GPU pods
 
 RunPod bills a GPU pod by the second while it runs, so Fleet shows it as money
@@ -200,6 +215,8 @@ Free usage endpoints — enabled as soon as the variable exists:
 | `anthropic-admin` | `ANTHROPIC_ADMIN_KEY` or saved key | organization spend this month and today (UTC) |
 | `elevenlabs` | `ELEVENLABS_API_KEY` or saved `Fleet/api/elevenlabs-verity` | characters used this period, limit, reset date |
 | `runpod` | `RUNPOD_API_KEY` or a key file (see RunPod GPU pods) | credit, burn per hour, running pods, spend this month and today |
+| `vast` | `VAST_API_KEY` or Credential Manager `Fleet/api/vast` | credit, running instance count, estimated hourly running spend |
+| `venice` | `VENICE_API_KEY`, `VENICE_API_KEY_FILE`, or Credential Manager `Fleet/api/venice` | USD, DIEM, bundled credits, estimated USD spend |
 
 Admin entries need organization billing access; workspace inference keys cannot
 read billing reports. Use the Admin key field for Claude billing credentials.

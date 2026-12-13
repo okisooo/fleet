@@ -1,8 +1,8 @@
 #!/usr/bin/env python
 """apikeys.py - public API-key providers and user-defined custom entries.
 
-Every provider here is one declarative spec: where the key comes from, one HTTPS
-GET, and a few dotted paths that turn the JSON into Fleet metrics. Custom entries
+Most providers here are declarative specs: where the key comes from, an HTTPS
+endpoint, and dotted paths that turn the JSON into Fleet metrics. Custom entries
 from the user's config go through the same engine, so anything Fleet does not
 ship can still be added without code.
 
@@ -21,6 +21,7 @@ import hashlib
 import copy
 import email.utils
 import json
+import math
 import os
 import re
 import time
@@ -199,6 +200,13 @@ def build_metrics(payload, specs, M):
 # providers have no free usage endpoint; they read rate-limit headers off a
 # 1-token request and stay off until the user opts in.
 BUILTIN = [
+    {
+        "id": "vast",
+        "label": "Vast.ai",
+        "env": ["VAST_API_KEY"],
+        "url": "https://console.vast.ai/api/v0/users/current/",
+        "collector": "vast",
+    },
     {
         "id": "openrouter",
         "label": "OpenRouter",
@@ -433,11 +441,25 @@ def _key_for(spec, environ=None):
     if key:
         return "environment", key
     # Explicit test environments never consult the user's credential store.
-    if environ is None and spec.get("id") in api_credentials.TARGETS and not spec.get("custom"):
-        key = api_credentials.read(spec["id"])
+    pid = spec.get("id")
+    if (environ is None and not spec.get("custom")
+            and (pid in api_credentials.TARGETS or pid in api_credentials.BALANCE_TARGETS)):
+        key = api_credentials.read(pid)
         if key:
             return "windows", key
     return None, None
+
+
+def read_key_file(path):
+    """Read the first non-empty line without exposing the credential in errors."""
+    try:
+        contents = path.read_text(encoding="utf-8-sig")
+    except FileNotFoundError:
+        return None, "waiting for key"
+    except (OSError, UnicodeDecodeError):
+        return None, "key file not readable"
+    key = next((line.strip() for line in contents.splitlines() if line.strip()), None)
+    return (key, "") if key else (None, "waiting for key")
 
 
 def account_status(config=None):
@@ -679,6 +701,62 @@ def _anthropic_cost(spec, key, http, M, timeout):
     return out
 
 
+def _vast_metrics(spec, http, key, M, timeout):
+    headers = {"Authorization": f"Bearer {key}", "Accept": "application/json"}
+
+    def get(url):
+        status, _, body = http("GET", url, headers, timeout=timeout)
+        if status != 200:
+            return {}, f"http {status}" if status else "offline"
+        if len(body or b"") > 1_000_000:
+            return {}, "payload too large"
+        try:
+            payload = json.loads(body)
+        except (TypeError, ValueError):
+            payload = None
+        return (payload, "") if isinstance(payload, dict) else ({}, "bad payload")
+
+    metrics = []
+    account, balance_error = get(spec["url"])
+    for field in ("credit", "balance"):
+        balance = _number(account.get(field))
+        if balance is not None and math.isfinite(balance):
+            metrics.append(dict(M("Balance", extra=_money(balance, "USD")), keep_zero=True))
+            break
+    else:
+        balance_error = balance_error or "no balance field"
+
+    url = "https://console.vast.ai/api/v1/instances/"
+    params = {"select_cols": '["actual_status","dph_total"]',
+              "select_filters": '{"actual_status":{"eq":"running"}}'}
+    rates = []
+    cursor = None
+    running = 0
+    # Bound calls per refresh and never display a partial total as a full one.
+    for _ in range(10):
+        page, error = get(url + "?" + urllib.parse.urlencode(params))
+        rows = page.get("instances")
+        if error or not isinstance(rows, list):
+            return metrics, "Instances: " + (error or "bad payload")
+        for row in rows:
+            if not isinstance(row, dict) or not isinstance(row.get("actual_status"), str):
+                return metrics, "Instances: bad payload"
+            if row["actual_status"] == "running":
+                running += 1
+                rates.append(_number(row.get("dph_total")))
+        next_cursor = page.get("next_token")
+        if next_cursor is None:
+            metrics.append(M("Running instances", extra=str(running)))
+            if all(rate is not None and math.isfinite(rate) and rate >= 0 for rate in rates):
+                metrics.append(dict(M("Running spend", extra=f"${sum(rates):,.4f}/h"), keep_zero=True))
+                return metrics, ("Balance: " + balance_error) if balance_error else ""
+            return metrics, "Instances: missing hourly price"
+        if not isinstance(next_cursor, str) or not next_cursor or next_cursor == cursor:
+            return metrics, "Instances: invalid page cursor"
+        params["after_token"] = cursor = next_cursor
+    return metrics, "Instances: too many pages"
+
+
 def collect(spec, http, header_get, M, timeout=10):
     """Read one spec and return Fleet's provider dict."""
     settings = spec.get("_settings") or {}
@@ -690,6 +768,9 @@ def collect(spec, http, header_get, M, timeout=10):
 
     if spec.get("collector") == "anthropic_cost":
         return _anthropic_cost(spec, key, http, M, timeout)
+    if spec.get("collector") == "vast":
+        out["metrics"], out["err"] = _vast_metrics(spec, http, key, M, timeout)
+        return out
     if spec.get("connection_only"):
         out["credential_id"] = hashlib.sha256(key.encode()).hexdigest()
         headers = {"x-api-key": key, "anthropic-version": "2023-06-01", "Accept": "application/json"}

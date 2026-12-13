@@ -1,6 +1,24 @@
 # changelog
 
-## unreleased - ElevenLabs characters
+## 0.4.2 - 2026-12-14
+
+### Vast.ai credits and running GPU spend
+
+- **Vast.ai** shows available credit, running instances, and their estimated
+  hourly spend.
+- The key can come from the environment or Windows Credential Manager.
+
+### Venice credits
+
+- A **Venice** row in API & credits shows prepaid USD left, plus DIEM and
+  bundled credits when available. Fleet estimates today's and this month's USD
+  spend from balance drops it sees after setup and treats increases as top-ups.
+- The USD balance turns red below $1 and Fleet notifies once until it recovers.
+  Fleet reads the key from `VENICE_API_KEY`, a configured key file, or Windows
+  Credential Manager. The row shows
+  **Waiting for key** or **Key rejected** when it can't read the balance.
+
+### ElevenLabs characters
 
 - An **ElevenLabs** card shows the characters used this billing period against
   the plan's limit (rollover included), the percentage and the reset date, from
@@ -8,7 +26,7 @@
   The key comes from `ELEVENLABS_API_KEY` or Credential Manager
   (`Fleet/api/elevenlabs-verity`) and never leaves the request.
 
-## unreleased - Gemini weekly limit while Antigravity is closed
+### Gemini weekly limit while Antigravity is closed
 
 - Antigravity's Gemini weekly limit now shows while the app is closed, not only
   the 5-hour limit. Google sends the Gemini group only to the app's own "hub"
@@ -16,7 +34,7 @@
 - Antigravity's bar is its Gemini weekly limit, like every other account's;
   the 5-hour limit is in the open section, and warns when it nearly runs out.
 
-## unreleased - Claude's reset credits
+### Claude's reset credits
 
 - Claude's granted resets now show up, the way Claude Code's usage menu lists
   them: "1 weekly · 1 Fable · usable now" on the Claude row, and each reset by
@@ -25,7 +43,7 @@
   Fleet now asks for usage with Claude Code's user agent and installed version;
   it used to get "No resets available · surface".
 
-## unreleased - RunPod GPU spend
+### RunPod GPU spend
 
 - A **RunPod** row in API & credits shows the credit left, what the account
   burns per hour right now, and today's and this month's spend. While a GPU
@@ -38,7 +56,7 @@
   logged. A missing key file reads **Waiting for key**; a refused key reads
   **Key rejected**.
 
-## unreleased - OpenAI API credits at a glance
+### OpenAI API credits at a glance
 
 - The OpenAI API credits included with ChatGPT Pro now have their own compact
   **OpenAI API** row beside Claude API, instead of sitting inside Codex's
@@ -48,7 +66,7 @@
   been used since the cycle began and today's (UTC) spend. Without a key the
   row says to add one. Alerts name it "OpenAI API credits".
 
-## unreleased - important first, and a quicker open
+### A quicker flyout with usage limits first
 
 - The flyout now puts what matters first. Every account is one compact row:
   the limit that stops it first as a meter with how much is left or used (since
@@ -73,7 +91,7 @@
   time from the click (`input_ms`), the warm-up (`warmed_ms`), and the move and
   focus steps.
 
-## unreleased - resets, reset tokens and ChatGPT API credits
+### Resets, reset tokens and ChatGPT API credits
 
 - **Resets** lists every limit window across accounts, soonest first, each
   with its exact local time ("Fri 8:00 AM") and a countdown that ticks while
@@ -102,7 +120,7 @@
   and shows an estimate of what is left, in dollars. **Open billing** opens
   OpenAI Platform billing for the exact balance.
 
-## unreleased - usage-limit resets
+### Usage-limit resets
 
 - A second Claude sign-in now gets its own card. T3 Code runs extra Claude
   accounts as Claude Agent instances with their own config folder; Fleet reads
@@ -123,7 +141,7 @@
   range that starts today, so on the 1st Fleet now asks from yesterday and
   leaves that day out of the month's total.
 
-## unreleased - backup API organization
+### Backup API organization
 
 - added separate main and backup Claude API credentials and spending rows in
   the existing popup. Keys stay in Windows Credential Manager, with separate
@@ -132,7 +150,7 @@
   reports. Fleet monitors the accounts; it does not route bot inference or
   combine their credit balances.
 
-## unreleased - panel efficiency
+### Panel efficiency
 
 - preserved the installed popup's layout, fonts, themes, controls and navigation.
 - kept controls intact on timestamp-only refreshes and reused frozen brushes.

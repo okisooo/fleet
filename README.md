@@ -4,8 +4,8 @@
 </picture></a></p>
 
 <p align="center">
-  <strong>ai usage and quota tracker for Windows 11</strong> · v0.4.1 · MIT<br>
-  <a href="https://github.com/okisooo/fleet/releases/download/v0.4.1/Fleet-Setup-0.4.1.exe">Windows installer</a> · <a href="https://github.com/okisooo/fleet/releases/download/v0.4.1/Fleet-0.4.1-portable.zip">portable ZIP</a> · <a href="#quick-start">setup</a> · <a href="docs/providers.md">provider guide</a>
+  <strong>ai usage and quota tracker for Windows 11</strong> · v0.4.2 · MIT<br>
+  <a href="https://github.com/okisooo/fleet/releases/download/v0.4.2/Fleet-Setup-0.4.2.exe">Windows installer</a> · <a href="https://github.com/okisooo/fleet/releases/download/v0.4.2/Fleet-0.4.2-portable.zip">portable ZIP</a> · <a href="#quick-start">setup</a> · <a href="docs/providers.md">provider guide</a>
 </p>
 
 track Claude Code, OpenAI Codex, Grok CLI, Google Antigravity, and API providers
@@ -48,18 +48,16 @@ coverage notes flag compressed Codex archives that have not been indexed.
 
 ## download
 
-| v0.4.1 · Python included | getting started |
+| v0.4.2 · Python included | getting started |
 | --- | --- |
-| **[Windows installer](https://github.com/okisooo/fleet/releases/download/v0.4.1/Fleet-Setup-0.4.1.exe)** | per-user install; no administrator prompt; optional start at sign-in |
-| **[portable ZIP](https://github.com/okisooo/fleet/releases/download/v0.4.1/Fleet-0.4.1-portable.zip)** | extract and run `Fleet.exe` |
+| **[Windows installer](https://github.com/okisooo/fleet/releases/download/v0.4.2/Fleet-Setup-0.4.2.exe)** | per-user install; no administrator prompt; optional start at sign-in |
+| **[portable ZIP](https://github.com/okisooo/fleet/releases/download/v0.4.2/Fleet-0.4.2-portable.zip)** | extract and run `Fleet.exe` |
 
-[release notes and SHA-256 checksums](https://github.com/okisooo/fleet/releases/tag/v0.4.1)
+[release notes and SHA-256 checksums](https://github.com/okisooo/fleet/releases/tag/v0.4.2)
 · [latest release](https://github.com/okisooo/fleet/releases/latest)
 
-v0.4.1 predates the restyled flyout, the LED tray meter, Antigravity's Gemini
-weekly limit, Claude reset credits, and the RunPod and ElevenLabs rows. they are
-on `main` and arrive with the next release; until then, [run from source](#run-from-source)
-to try them. see [CHANGELOG.md](CHANGELOG.md).
+Fleet 0.4.2 includes the updated flyout, the LED tray meter, and new provider
+readings. See [CHANGELOG.md](CHANGELOG.md) for the full list.
 
 > [!WARNING]
 > binaries are unsigned; Windows SmartScreen may show a reputation warning.
@@ -79,6 +77,8 @@ keep `_internal` beside `Fleet.exe` when upgrading a portable copy.
 | **Claude API** | free connection check for a regular key; this month's and today's (UTC) organization spend for an admin key. the included Max/Team credit balance is shown only in Claude Console, which **Open billing** links to |
 | **ElevenLabs** | Text-to-speech characters used this billing period against the plan limit, with the reset date |
 | **RunPod** | GPU pod spend: credit left, burn per hour, which GPU is running and for how long, today's and this month's spend, with a low-balance warning |
+| **Vast.ai** | Credit balance, running instance count, and estimated hourly spend for running instances |
+| **Venice** | Remaining USD, DIEM, and bundled credits, plus estimated USD spend |
 | **ChatGPT API credits** | the monthly OpenAI API credits included with ChatGPT Pro, on their own **OpenAI API** row: when they renew, and with an admin key what is left and today's spend, estimated from the linked organization's costs. OpenAI shows the exact balance only in Platform billing, which **Open billing** links to |
 | **opt-in probes** | rate-limit headers from OpenAI, Anthropic, and other supported APIs; real inference requests that may cost money |
 | **custom providers** | map an HTTPS JSON usage endpoint for a gateway, proxy, or self-hosted service |

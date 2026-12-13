@@ -21,6 +21,8 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+from apikeys import read_key_file
+
 URL = "https://api.runpod.io/graphql"
 # Where XO's on-demand model server keeps its RunPod key. The row appears once
 # that app folder exists, so a missing key reads "Waiting for key" instead of
@@ -80,19 +82,7 @@ def read_key():
     key = _env("RUNPOD_API_KEY")
     if key:
         return key, ""
-    path = key_path()
-    try:
-        text = path.read_text(encoding="utf-8-sig")
-    except FileNotFoundError:
-        return None, WAITING
-    except PermissionError:
-        return None, "key file not readable"
-    except (OSError, UnicodeDecodeError):
-        return None, "key file not readable"
-    lines = [line.strip() for line in text.splitlines() if line.strip()]
-    if not lines:
-        return None, WAITING
-    return lines[0], ""
+    return read_key_file(key_path())
 
 
 def _number(value):
