@@ -857,6 +857,24 @@ namespace FleetPanel
             }
             Grid.SetColumn(right, 2);
             grid.Children.Add(right);
+            if (p.Id == "vast")
+            {
+                var rows = p.AllGroups.SelectMany(group => group.Rows).ToList();
+                var count = rows.FirstOrDefault(row => row.Label == "Running instances");
+                if (count != null)
+                {
+                    var spend = rows.FirstOrDefault(row => row.Label == "Running spend");
+                    var detail = count.Value + " running";
+                    if (spend != null) detail += " · " + spend.Value;
+                    var line = Text(detail, 11, theme.TextSecondary);
+                    grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto, MinHeight = 23 });
+                    grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                    Grid.SetRow(line, 1);
+                    Grid.SetColumn(line, 1);
+                    Grid.SetColumnSpan(line, 2);
+                    grid.Children.Add(line);
+                }
+            }
             if (p.Id == "venice" && p.Balance != null)
             {
                 var rows = p.Groups.SelectMany(g => g.Rows).ToList();

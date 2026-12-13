@@ -726,9 +726,9 @@ def _vast_metrics(spec, http, key, M, timeout):
     else:
         balance_error = balance_error or "no balance field"
 
-    url = "https://console.vast.ai/api/v1/instances/"
-    params = {"select_cols": '["actual_status","dph_total"]',
-              "select_filters": '{"actual_status":{"eq":"running"}}'}
+    url = "https://console.vast.ai/api/v1/instances"
+    # Selecting the computed hourly price can fail even when the default response includes it.
+    params = {"select_filters": '{"actual_status":{"eq":"running"}}'}
     rates = []
     cursor = None
     running = 0

@@ -37,7 +37,8 @@ class InferenceProviderTests(unittest.TestCase):
         self.assertEqual([call[0] for call in calls], ["GET", "GET", "GET"])
         self.assertEqual(calls[0][1], "https://console.vast.ai/api/v0/users/current/")
         instance_url = urlparse(calls[1][1])
-        self.assertEqual((instance_url.netloc, instance_url.path), ("console.vast.ai", "/api/v1/instances/"))
+        self.assertEqual((instance_url.netloc, instance_url.path), ("console.vast.ai", "/api/v1/instances"))
+        self.assertEqual(parse_qs(instance_url.query), {"select_filters": ['{"actual_status":{"eq":"running"}}']})
         self.assertEqual(parse_qs(urlparse(calls[2][1]).query)["after_token"], ["next+/="])
         self.assertEqual(result["err"], "")
         self.assertEqual([(m["label"], m["extra"]) for m in result["metrics"]],
