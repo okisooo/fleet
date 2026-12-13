@@ -83,7 +83,11 @@ namespace FleetPanel
                 }
                 if (item.TryGetValue("balance", out var b) && b is Dictionary<string, object> balance)
                 {
-                    p.Balance = new Balance { Value = Str(balance, "value"), Label = Str(balance, "label") };
+                    p.Balance = new Balance
+                    {
+                        Value = Str(balance, "value"), Label = Str(balance, "label"),
+                        Low = balance.TryGetValue("low", out var low) && low is bool isLow && isLow,
+                    };
                 }
                 if (item.TryGetValue("glance", out var gl) && gl is Dictionary<string, object> glance
                     && glance.TryGetValue("row", out var gr) && gr is Dictionary<string, object> glanceRow)
@@ -139,6 +143,7 @@ namespace FleetPanel
             {
                 data.Inactive.Add(new Inactive
                 {
+                    Id = Str(item, "id"),
                     Name = Str(item, "name"), Icon = Str(item, "icon"), Mark = Str(item, "mark"),
                     Label = Str(item, "label"), Tooltip = Str(item, "tooltip"), Action = Str(item, "action"),
                 });
@@ -406,6 +411,7 @@ namespace FleetPanel
     internal sealed class Balance
     {
         public string Value = "", Label = "";
+        public bool Low;
     }
 
     internal sealed class Group
@@ -458,7 +464,7 @@ namespace FleetPanel
 
     internal sealed class Inactive
     {
-        public string Name = "", Icon = "", Mark = "", Label = "", Tooltip = "", Action = "";
+        public string Id = "", Name = "", Icon = "", Mark = "", Label = "", Tooltip = "", Action = "";
     }
 
     internal sealed class Known

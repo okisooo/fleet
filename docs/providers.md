@@ -15,8 +15,8 @@ Fleet shows two kinds of provider:
   renewal are listed the same way.
   Another Claude account set up in T3 Code (a Claude Agent instance with its
   own home folder) shows as its own card, under the instance's name.
-- **public API keys** — an environment variable, or a Claude key saved through
-  Settings. Each adds its own row to the flyout.
+- **public API keys** — an environment variable, or a key saved through Settings
+  or Windows Credential Manager. Each adds its own row to the flyout.
 
 Anything Fleet does not ship can be added as a **custom entry**, which uses the
 same engine: one HTTPS GET, and dotted paths that pick the numbers out of the
@@ -42,9 +42,9 @@ Check what Fleet sees:
 .\.venv\Scripts\python.exe fleet.py --providers
 ```
 
-Keys come from environment variables or, for Claude API accounts, Windows
-Credential Manager. Fleet never puts keys in JSON, caches or logs. Config holds
-variable *names*, never secrets. Environment variables take precedence over saved keys.
+Keys come from environment variables or the Windows Credential Manager entries
+listed below. Fleet never puts keys in JSON, caches or logs. Config holds
+variable *names*. Environment variables take precedence over saved keys.
 
 ### Claude API accounts
 
@@ -129,6 +129,40 @@ before purchased credits, and do not raise ChatGPT or Codex usage limits.
 - **Open billing** opens OpenAI Platform billing, the only place with the exact
   balance. Fleet only reads; it never claims, links or spends the credits.
 
+### Vast.ai GPU instances
+
+Fleet reads [the current user](https://docs.vast.ai/api-reference/accounts/show-user)
+for available credit and the [v1 instance list](https://docs.vast.ai/api-reference/instances/show-instances)
+for the running count and combined hourly price. Running spend is an estimate
+based on the listed instance rates. Stopped storage and separate charges are
+outside that estimate. The key needs access to both endpoints.
+
+Set `VAST_API_KEY` with `setx VAST_API_KEY "your-key"`, then choose **Refresh now**
+from Fleet's tray menu. Alternatively, open **Credential Manager → Windows
+Credentials → Add a generic credential**. Use `Fleet/api/vast` as the address,
+`Fleet` as the username, and the key as the password. Fleet has no Settings
+field for this key.
+
+The row shows credit left, followed by the running instance count and the
+estimated hourly spend (`N running · $X/h`).
+
+### Venice API credits
+
+Fleet reads USD, DIEM, and bundled credits from
+[Rate Limits and Balances](https://docs.venice.ai/api-reference/endpoint/api_keys/rate_limits).
+The daily and monthly USD spend figures estimate usage from observed balance
+drops.
+
+Set `VENICE_API_KEY` with `setx VENICE_API_KEY "your-key"`, or set
+`VENICE_API_KEY_FILE` to the path of a text file with the key on its first line.
+Then choose **Refresh now** from Fleet's tray menu. Alternatively, open
+**Credential Manager → Windows Credentials → Add a generic credential**. Use
+`Fleet/api/venice` as the address, `Fleet` as the username, and the key as the
+password. Fleet has no Settings field for this key.
+
+The row shows USD left, estimated spend today and this month, and any remaining
+DIEM and bundled credits. The USD balance turns red below $1.
+
 ### RunPod GPU pods
 
 RunPod bills a GPU pod by the second while it runs, so Fleet shows it as money
@@ -200,6 +234,8 @@ Free usage endpoints — enabled as soon as the variable exists:
 | `anthropic-admin` | `ANTHROPIC_ADMIN_KEY` or saved key | organization spend this month and today (UTC) |
 | `elevenlabs` | `ELEVENLABS_API_KEY` or saved `Fleet/api/elevenlabs-verity` | characters used this period, limit, reset date |
 | `runpod` | `RUNPOD_API_KEY` or a key file (see RunPod GPU pods) | credit, burn per hour, running pods, spend this month and today |
+| `vast` | `VAST_API_KEY` or Credential Manager `Fleet/api/vast` | credit, running instance count, estimated hourly running spend |
+| `venice` | `VENICE_API_KEY`, `VENICE_API_KEY_FILE`, or Credential Manager `Fleet/api/venice` | USD, DIEM, bundled credits, estimated USD spend |
 
 Admin entries need organization billing access; workspace inference keys cannot
 read billing reports. Use the Admin key field for Claude billing credentials.

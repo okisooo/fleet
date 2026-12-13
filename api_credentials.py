@@ -15,7 +15,9 @@ TARGETS = {name: "Fleet/api/" + name for pair in ACCOUNT_PAIRS for name in pair}
 # The admin key of the OpenAI API organization linked to ChatGPT. The Codex card
 # reads it for the subscription's API credits; it is not a provider of its own.
 OPENAI_ADMIN = "openai-admin"
-SLOTS = {**TARGETS, OPENAI_ADMIN: "Fleet/api/" + OPENAI_ADMIN}
+BALANCE_TARGETS = {"vast": "Fleet/api/vast"}
+SLOTS = {**TARGETS, **BALANCE_TARGETS, OPENAI_ADMIN: "Fleet/api/" + OPENAI_ADMIN,
+         "venice": "Fleet/api/venice"}
 
 
 class _Credential(ctypes.Structure):
