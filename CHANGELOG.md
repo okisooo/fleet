@@ -6,7 +6,8 @@
 
 - **Vast.ai** shows available credit, running instances, and their estimated
   hourly spend.
-- The key can come from the environment or Windows Credential Manager.
+- The key comes from `VAST_API_KEY` or a Windows Credential Manager entry named
+  `Fleet/api/vast`.
 
 ### Venice credits
 
@@ -14,8 +15,8 @@
   bundled credits when available. Fleet estimates today's and this month's USD
   spend from balance drops it sees after setup and treats increases as top-ups.
 - The USD balance turns red below $1 and Fleet notifies once until it recovers.
-  Fleet reads the key from `VENICE_API_KEY`, a configured key file, or Windows
-  Credential Manager. The row shows
+  Fleet reads the key from `VENICE_API_KEY`, a key file named by
+  `VENICE_API_KEY_FILE`, or Windows Credential Manager. The row shows
   **Waiting for key** or **Key rejected** when it can't read the balance.
 
 ### ElevenLabs characters

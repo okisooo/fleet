@@ -56,8 +56,9 @@ coverage notes flag compressed Codex archives that have not been indexed.
 [release notes and SHA-256 checksums](https://github.com/okisooo/fleet/releases/tag/v0.4.2)
 · [latest release](https://github.com/okisooo/fleet/releases/latest)
 
-Fleet 0.4.2 includes the updated flyout, the LED tray meter, and new provider
-readings. See [CHANGELOG.md](CHANGELOG.md) for the full list.
+Fleet 0.4.2 adds the restyled flyout, the LED tray meter, Antigravity's Gemini
+weekly limit, Claude reset credits, and rows for ElevenLabs, RunPod, Vast.ai,
+and Venice. See [CHANGELOG.md](CHANGELOG.md) for the full list.
 
 > [!WARNING]
 > binaries are unsigned; Windows SmartScreen may show a reputation warning.
@@ -77,8 +78,8 @@ keep `_internal` beside `Fleet.exe` when upgrading a portable copy.
 | **Claude API** | free connection check for a regular key; this month's and today's (UTC) organization spend for an admin key. the included Max/Team credit balance is shown only in Claude Console, which **Open billing** links to |
 | **ElevenLabs** | Text-to-speech characters used this billing period against the plan limit, with the reset date |
 | **RunPod** | GPU pod spend: credit left, burn per hour, which GPU is running and for how long, today's and this month's spend, with a low-balance warning |
-| **Vast.ai** | Credit balance, running instance count, and estimated hourly spend for running instances |
-| **Venice** | Remaining USD, DIEM, and bundled credits, plus estimated USD spend |
+| **Vast.ai** | GPU credit left, running instance count, and estimated hourly spend |
+| **Venice** | USD left, DIEM and bundled credits, estimated spend today and this month, and a low-balance warning below $1 |
 | **ChatGPT API credits** | the monthly OpenAI API credits included with ChatGPT Pro, on their own **OpenAI API** row: when they renew, and with an admin key what is left and today's spend, estimated from the linked organization's costs. OpenAI shows the exact balance only in Platform billing, which **Open billing** links to |
 | **opt-in probes** | rate-limit headers from OpenAI, Anthropic, and other supported APIs; real inference requests that may cost money |
 | **custom providers** | map an HTTPS JSON usage endpoint for a gateway, proxy, or self-hosted service |
